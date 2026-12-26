@@ -35,6 +35,8 @@ pub enum Ev {
     /// The page's address or loading state changed.
     Nav { id: u64, url: String, loading: bool, back: bool, fwd: bool },
     Title(u64, String),
+    /// The address of the site's own icon, as the page names it.
+    Icon(u64, String),
     /// The page finished loading, so it belongs in the history.
     Done(u64),
     Blocked { id: u64, host: String },
@@ -86,6 +88,7 @@ struct Tab {
     url: String,
     title: String,
     loading: bool,
+    icon: Option<String>,
     back: bool,
     fwd: bool,
     blocked: Vec<String>,
@@ -96,7 +99,7 @@ struct Tab {
 
 impl Tab {
     fn new(page: &str) -> Self {
-        Tab { id: plat::next_id(), page: Some(page.into()), from: None, view: None, url: String::new(), title: String::new(), loading: false, back: false, fwd: false, blocked: vec![], error: None, reader: None, zoom: 1.0 }
+        Tab { id: plat::next_id(), page: Some(page.into()), from: None, view: None, url: String::new(), title: String::new(), loading: false, icon: None, back: false, fwd: false, blocked: vec![], error: None, reader: None, zoom: 1.0 }
     }
     fn name(&self) -> String {
         match self.page.as_deref() {
@@ -181,7 +184,7 @@ impl App {
         let t = self.tab();
         let page = |p: &str| t.page.as_deref() == Some(p);
         json!({
-            "tabs": self.tabs.iter().map(|t| json!({"id": t.id, "page": t.page, "url": t.url, "title": t.name(), "loading": t.loading})).collect::<Vec<_>>(),
+            "tabs": self.tabs.iter().map(|t| json!({"id": t.id, "page": t.page, "url": t.url, "title": t.name(), "loading": t.loading, "icon": t.icon})).collect::<Vec<_>>(),
             "tab": {
                 "id": t.id, "page": t.page, "url": t.url, "title": t.name(), "loading": t.loading && t.page.is_none(),
                 "back": self.can_back(), "fwd": self.can_fwd(), "blocked": t.blocked, "error": t.error, "reader": t.reader,
@@ -857,6 +860,9 @@ impl App {
                 }
                 let moved = !url.is_empty() && url != "about:blank" && t.url != url;
                 if moved {
+                    if host_of(&t.url) != host_of(&url) {
+                        t.icon = None;
+                    }
                     t.url = url;
                 }
                 if loading && t.error.take().is_some() | t.reader.take().is_some() && id == cur {
@@ -867,6 +873,12 @@ impl App {
                 self.dirty = true;
                 if moved {
                     self.save_session();
+                }
+            }
+            Ev::Icon(id, icon) => {
+                if let Some(t) = self.by_id(id) {
+                    t.icon = Some(icon);
+                    self.dirty = true;
                 }
             }
             Ev::Title(id, title) => {

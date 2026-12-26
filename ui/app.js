@@ -24,7 +24,8 @@ const ic = (n, s = 18) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" f
 const COLORS = ['#a8402c', '#3f7d3a', '#5a6072', '#b8174c', '#2f6fb0', '#7a4fc0', '#9a6a12', '#1c7f86'];
 const host = (u) => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return String(u); } };
 const color = (h) => { let n = 0; for (const c of h) n = (n * 31 + c.charCodeAt(0)) >>> 0; return COLORS[n % COLORS.length]; };
-const fav = (u, cls = '') => { const h = host(u); return `<span class="fav ${cls}" style="--c:${color(h)}" aria-hidden="true">${esc((h[0] || '?').toUpperCase())}</span>`; };
+const fav = (u, cls = '', icon) => { const h = host(u), web = /^https?:/.test(u || '') && h && !(S && S.priv); const src = icon || (web ? new URL(u).origin + '/favicon.ico' : ''); return `<span class="fav ${cls}" style="--c:${color(h)}" aria-hidden="true">${esc((h[0] || '?').toUpperCase())}${src ? `<img src="${esc(src)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : ''}</span>`; };
+addEventListener('error', (e) => { if (e.target.tagName === 'IMG' && e.target.parentNode && e.target.parentNode.classList.contains('fav')) e.target.remove(); }, true);
 // a button that sends one command: data-c is the command, data-v its value as JSON
 const act = (c, v) => `data-c="${c}"` + (v === undefined ? '' : ` data-v="${esc(JSON.stringify(v))}"`);
 const size = (n) => n > 1e9 ? (n / 1e9).toFixed(1) + ' GB' : n > 1e6 ? (n / 1e6).toFixed(1) + ' MB' : Math.ceil(n / 1e3) + ' KB';
@@ -49,7 +50,7 @@ function bar() {
 <div class="acts">${r('bookmarks', 'star')}${r('history', 'clock')}<button class="ib rl${on('downloads')}" ${act('pop', 'dl')} aria-label="Downloads" title="Downloads">${ic('down', 19)}${S.dlDot ? '<i></i>' : ''}</button></div>
 <div class="tl">${S.tabs.map((q) => {
     const n = esc(q.title), a = q.id === t.id;
-    return `<div class="tab${a ? ' on' : ''}" title="${n}" data-mid="${q.id}"><button class="tb" ${act('pick', q.id)} ${a ? 'aria-current="page"' : ''} aria-label="${n}">${q.page ? `<span style="color:var(--atext)">${ic('surf', 20)}</span>` : fav(q.url, q.loading ? 'load' : '')}<span class="ell lb" style="flex:1">${n}</span></button><button class="ib lb x" ${act('close', q.id)} aria-label="Close ${n}">${ic('x', 14)}</button>${a ? '<b class="lb"></b>' : ''}</div>`;
+    return `<div class="tab${a ? ' on' : ''}" title="${n}" data-mid="${q.id}"><button class="tb" ${act('pick', q.id)} ${a ? 'aria-current="page"' : ''} aria-label="${n}">${q.page ? `<span style="color:var(--atext)">${ic('surf', 20)}</span>` : fav(q.url, q.loading ? 'load' : '', q.icon)}<span class="ell lb" style="flex:1">${n}</span></button><button class="ib lb x" ${act('close', q.id)} aria-label="Close ${n}">${ic('x', 14)}</button>${a ? '<b class="lb"></b>' : ''}</div>`;
   }).join('')}<button class="side nt" ${act('new')} aria-label="New tab" title="New tab">${ic('plus')}<span class="lb">New tab</span></button></div>
 <button class="side more${S.pop === 'menu' || S.pop === 'shield' || t.page === 'settings' ? ' on' : ''}" ${act('pop', 'menu')} aria-label="Settings and more" title="Settings and more">${ic('sliders', 19)}<span class="lb">Settings and more</span></button>`;
 }

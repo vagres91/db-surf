@@ -26,7 +26,7 @@ const EDGE: f64 = 5.0;
 const WATCH: &str = r#"(()=>{let n=0;const s=(t,u)=>{if(u&&/^http/.test(u)&&n++<400)webkit.messageHandlers.surf.postMessage(t+' '+u)};
 addEventListener('error',(e)=>{const t=e.target;if(t&&t.tagName)s(t.tagName,t.currentSrc||t.src||t.href)},true);
 addEventListener('load',()=>{for(const f of document.querySelectorAll('iframe'))s('IFRAME',f.src)});
-if(top!==self)return;let last='';const grab=(f)=>{const ps=[...(f||document).querySelectorAll('input[type=password]')].filter(p=>p.value);if(!ps.length)return;const p=ps[ps.length-1],ins=[...(f||document).querySelectorAll('input')];let u='';for(let i=ins.indexOf(p)-1;i>=0;i--){const x=ins[i];if(/^(text|email|tel|)$/.test(x.type||'')&&x.value){u=x.value;break}}const m=JSON.stringify({u,p:p.value});if(m!==last){last=m;webkit.messageHandlers.surf.postMessage('LOGIN '+m)}};
+if(top!==self)return;addEventListener('load',()=>{const l=[...document.querySelectorAll('link[rel~=icon],link[rel="shortcut icon"],link[rel=apple-touch-icon]')].map(e=>e.href).filter(h=>/^https?:/.test(h));if(l[0])webkit.messageHandlers.surf.postMessage('ICON '+l[0])});let last='';const grab=(f)=>{const ps=[...(f||document).querySelectorAll('input[type=password]')].filter(p=>p.value);if(!ps.length)return;const p=ps[ps.length-1],ins=[...(f||document).querySelectorAll('input')];let u='';for(let i=ins.indexOf(p)-1;i>=0;i--){const x=ins[i];if(/^(text|email|tel|)$/.test(x.type||'')&&x.value){u=x.value;break}}const m=JSON.stringify({u,p:p.value});if(m!==last){last=m;webkit.messageHandlers.surf.postMessage('LOGIN '+m)}};
 addEventListener('submit',e=>grab(e.target),true);addEventListener('click',e=>{const b=e.target.closest&&e.target.closest('button,input[type=submit],[role=button]');if(b)grab(b.form||b.closest('form'))},true);addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.type==='password')grab(e.target.form)},true)})()"#;
 
 pub fn next_id() -> u64 {
@@ -356,6 +356,12 @@ impl Shared {
                 let (Some(text), Some(v)) = (r.js_value().map(|v| v.to_string()), v.upgrade()) else { return };
                 let page = v.uri().unwrap_or_default();
                 let Some((tag, url)) = text.split_once(' ') else { return };
+                if tag == "ICON" {
+                    if url.len() < 2000 {
+                        s.send(Ev::Icon(id, url.to_string()));
+                    }
+                    return;
+                }
                 if tag == "LOGIN" {
                     // The address is the view's own, never one the page could claim.
                     if let Ok(m) = serde_json::from_str::<serde_json::Value>(url) {
