@@ -1,0 +1,54 @@
+name: Release
+
+# Push a tag (git tag v0.1.1 && git push origin v0.1.1) and this builds the Linux .deb and
+# the Windows .exe and puts both on that tag's GitHub release.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: swatinem/rust-cache@v2
+      - run: cargo test --release
+      - run: cargo build --release && packaging/build-deb.sh
+      - uses: actions/upload-artifact@v4
+        with: { name: deb, path: dist/*.deb }
+      - if: startsWith(github.ref, 'refs/tags/')
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --title "Surf $GITHUB_REF_NAME" --notes "Linux .deb and Windows .exe."; gh release upload "$GITHUB_REF_NAME" dist/*.deb --clobber
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: swatinem/rust-cache@v2
+      - run: cargo test --release
+      - run: cargo build --release
+      - shell: pwsh
+        run: |
+          $v = (Select-String -Path Cargo.toml -Pattern '^version = "(.*)"').Matches[0].Groups[1].Value
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Copy-Item target/release/db-surf.exe "dist/Surf_${v}_x64.exe"
+      # A quick start on a real Windows: Surf must open its window and keep running.
+      - shell: pwsh
+        run: |
+          $p = Start-Process -PassThru (Get-Item dist/*.exe).FullName
+          Start-Sleep 15
+          if ($p.HasExited) { throw "Surf closed by itself (exit code $($p.ExitCode))" }
+          Stop-Process $p
+      - uses: actions/upload-artifact@v4
+        with: { name: exe, path: dist/*.exe }
+      - if: startsWith(github.ref, 'refs/tags/')
+        shell: bash
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --title "Surf $GITHUB_REF_NAME" --notes "Linux .deb and Windows .exe."; gh release upload "$GITHUB_REF_NAME" dist/*.exe --clobber

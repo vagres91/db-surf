@@ -1,0 +1,17 @@
+[Desktop Entry]
+Type=Application
+Name=Surf
+GenericName=Web Browser
+Comment=A small private browser in DotBase style
+Exec=db-surf %U
+Icon=db-surf
+Terminal=false
+Categories=Network;WebBrowser;
+MimeType=text/html;text/xml;application/xhtml+xml;x-scheme-handler/http;x-scheme-handler/https;
+StartupNotify=true
+StartupWMClass=db-surf
+Actions=private;
+
+[Desktop Action private]
+Name=New private window
+Exec=db-surf --private
