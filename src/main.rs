@@ -894,6 +894,7 @@ fn own_html(pop: bool) -> String {
 }
 
 fn main() {
+    plat::without_nocsd();
     let mut private = false;
     let mut urls = vec![];
     for a in std::env::args().skip(1) {
@@ -918,7 +919,7 @@ fn main() {
 
     let event_loop = EventLoopBuilder::<Ev>::with_user_event().build();
     let proxy = event_loop.create_proxy();
-    let window = plat::window(WindowBuilder::new().with_title("Surf").with_decorations(false).with_inner_size(LogicalSize::new(1280.0, 820.0)).with_min_inner_size(LogicalSize::new(520.0, 420.0)).with_window_icon(plat::icon()))
+    let window = plat::window(WindowBuilder::new().with_title("Surf").with_decorations(false).with_visible(false).with_inner_size(LogicalSize::new(1280.0, 820.0)).with_min_inner_size(LogicalSize::new(520.0, 420.0)).with_window_icon(plat::icon()))
         .build(&event_loop)
         .expect("Surf could not open a window");
     if !private {
@@ -933,6 +934,9 @@ fn main() {
         Err(e) => return plat::fatal(&format!("Surf could not start its web engine.\n\n{e}")),
     };
     host.cookies(store.on("cookies"));
+    // Shown only now: KDE decides on its own frame when a window first appears.
+    plat::undecorate(&window);
+    window.set_visible(true);
     let mut app = App {
         window, host, ui, pop, proxy, private, tabs: vec![], cur: 0, closed: vec![], popped: None, pop_h: 60.0, pad: plat::pad(), pop_gone: None, dl_dot: false, video: false,
         lists: "Reading the lists…".into(), shared, dirty: true, unsaved_count: false, quit: false, store,

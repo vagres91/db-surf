@@ -129,6 +129,29 @@ pub fn window(b: WindowBuilder) -> WindowBuilder {
     b
 }
 
+/// Surf draws its own title bar, so GTK must say so before the window first appears.
+pub fn undecorate(w: &Window) {
+    w.gtk_window().set_decorated(false);
+}
+
+/// gtk-nocsd (preloaded on some KDE desktops) makes every GTK window ask the desktop for a
+/// frame, which would give Surf a second title bar. Surf starts itself again without it.
+pub fn without_nocsd() {
+    let Some(pre) = std::env::var_os("LD_PRELOAD") else { return };
+    let pre = pre.to_string_lossy().into_owned();
+    if !pre.contains("nocsd") {
+        return;
+    }
+    let rest: Vec<&str> = pre.split([' ', ':']).filter(|p| !p.is_empty() && !p.contains("nocsd")).collect();
+    let Ok(exe) = std::env::current_exe() else { return };
+    let mut c = std::process::Command::new(exe);
+    c.args(std::env::args_os().skip(1)).env_remove("GTK_CSD");
+    if rest.is_empty() { c.env_remove("LD_PRELOAD") } else { c.env("LD_PRELOAD", rest.join(":")) };
+    use std::os::unix::process::CommandExt;
+    let e = c.exec(); // only returns if it failed
+    eprintln!("surf: could not restart without gtk-nocsd: {e}");
+}
+
 pub fn icon() -> Option<Icon> {
     Icon::from_rgba(include_bytes!("../assets/icon-64.rgba").to_vec(), 64, 64).ok()
 }

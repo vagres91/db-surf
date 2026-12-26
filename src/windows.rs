@@ -90,6 +90,10 @@ pub fn window(b: WindowBuilder) -> WindowBuilder {
     b.with_undecorated_shadow(true)
 }
 
+pub fn undecorate(_: &Window) {}
+
+pub fn without_nocsd() {}
+
 pub fn icon() -> Option<Icon> {
     Icon::from_rgba(include_bytes!("../assets/icon-64.rgba").to_vec(), 64, 64).ok()
 }
