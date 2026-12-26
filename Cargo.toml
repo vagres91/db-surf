@@ -1,6 +1,6 @@
 [package]
 name = "db-surf"
-version = "0.1.1"
+version = "0.1.2"
 edition = "2024"
 description = "Surf, a small private browser in DotBase style"
 license = "MPL-2.0"
@@ -8,9 +8,18 @@ repository = "https://github.com/vagres91/db-surf"
 
 [dependencies]
 adblock = { version = "0.14", default-features = false, features = ["embedded-domain-resolver", "full-regex-handling", "content-blocking"] }
+aes = "0.8"
 base64 = "0.22"
+cbc = { version = "0.1", features = ["alloc"] }
+chacha20poly1305 = "0.10"
+csv = "1"
 dirs = "7"
+getrandom = "0.3"
+keyring = { version = "3", features = ["sync-secret-service", "crypto-rust", "windows-native"] }
+pbkdf2 = "0.12"
+rusqlite = { version = "0.37", features = ["bundled"] }
 serde_json = "1"
+sha1 = "0.10"
 tao = "0.38"
 ureq = "3.6"
 url = "2"
@@ -23,8 +32,11 @@ webkit2gtk-sys = { version = "3.1", features = ["v2_40"] }
 javascriptcore-rs = "2"
 
 [target.'cfg(windows)'.dependencies]
+aes-gcm = "0.10"
+arboard = "3"
+rfd = "0.15"
 webview2-com = "0.39"
-windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_System_Com", "Win32_UI_WindowsAndMessaging", "Win32_UI_Input_KeyboardAndMouse"] }
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_System_Com", "Win32_UI_WindowsAndMessaging", "Win32_UI_Input_KeyboardAndMouse", "Win32_Security_Cryptography"] }
 
 [target.'cfg(windows)'.build-dependencies]
 winresource = "0.1"

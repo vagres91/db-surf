@@ -146,6 +146,10 @@ impl App {
     fn by_id(&mut self, id: u64) -> Option<&mut Tab> {
         self.tabs.iter_mut().find(|t| t.id == id)
     }
+    /// Whether Surf draws the title bar itself, instead of the desktop.
+    fn own_frame(&self) -> bool {
+        self.store.set["frame"] == "surf"
+    }
     fn full(&self) -> bool {
         self.window.fullscreen().is_some()
     }
@@ -157,7 +161,7 @@ impl App {
         if self.video {
             return (0.0, 0.0);
         }
-        (if self.store.on("wide") { 264.0 } else { 64.0 }, if self.full() { 0.0 } else { TITLE_H })
+        (if self.store.on("wide") { 264.0 } else { 64.0 }, if self.full() || !self.own_frame() { 0.0 } else { TITLE_H })
     }
 
     // ---- drawing ----
@@ -642,6 +646,10 @@ impl App {
             }
             "level" => self.update_lists(false),
             "cookies" => self.host.cookies(self.store.on("cookies")),
+            "frame" => {
+                self.window.set_decorations(!self.own_frame());
+                self.refresh();
+            }
             _ => {}
         }
         self.dirty = true;
@@ -894,7 +902,6 @@ fn own_html(pop: bool) -> String {
 }
 
 fn main() {
-    plat::without_nocsd();
     let mut private = false;
     let mut urls = vec![];
     for a in std::env::args().skip(1) {
@@ -909,8 +916,12 @@ fn main() {
     if !private && instance::hand_over(&store::data_dir(), &urls) {
         return;
     }
-    plat::before();
     let store = Store::open(private);
+    let own_frame = store.set["frame"] == "surf";
+    if own_frame {
+        plat::without_nocsd();
+    }
+    plat::before();
     let web_dir = store.dir.join("web");
     if !private && (store.on("clear") || store.dir.join("wipe").exists()) {
         let _ = std::fs::remove_dir_all(&web_dir);
@@ -919,7 +930,7 @@ fn main() {
 
     let event_loop = EventLoopBuilder::<Ev>::with_user_event().build();
     let proxy = event_loop.create_proxy();
-    let window = plat::window(WindowBuilder::new().with_title("Surf").with_decorations(false).with_visible(false).with_inner_size(LogicalSize::new(1280.0, 820.0)).with_min_inner_size(LogicalSize::new(520.0, 420.0)).with_window_icon(plat::icon()))
+    let window = plat::window(WindowBuilder::new().with_title("Surf").with_decorations(!own_frame).with_visible(false).with_inner_size(LogicalSize::new(1280.0, 820.0)).with_min_inner_size(LogicalSize::new(520.0, 420.0)).with_window_icon(plat::icon()))
         .build(&event_loop)
         .expect("Surf could not open a window");
     if !private {
@@ -935,7 +946,9 @@ fn main() {
     };
     host.cookies(store.on("cookies"));
     // Shown only now: KDE decides on its own frame when a window first appears.
-    plat::undecorate(&window);
+    if own_frame {
+        plat::undecorate(&window);
+    }
     window.set_visible(true);
     let mut app = App {
         window, host, ui, pop, proxy, private, tabs: vec![], cur: 0, closed: vec![], popped: None, pop_h: 60.0, pad: plat::pad(), pop_gone: None, dl_dot: false, video: false,

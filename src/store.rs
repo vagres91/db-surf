@@ -33,7 +33,8 @@ pub fn data_dir() -> PathBuf {
 fn defaults() -> Value {
     json!({
         "theme": "dark", "waves": true, "count": true, "start": "new", "block": true,
-        "level": "standard", "cookies": true, "clear": false, "engine": "DuckDuckGo", "wide": false
+        "level": "standard", "cookies": true, "clear": false, "engine": "DuckDuckGo", "wide": false,
+        "frame": "surf", "fill": true
     })
 }
 

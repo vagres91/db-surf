@@ -12,7 +12,7 @@ h1{margin:0}p{margin:0}
 .root{height:100vh;display:flex;flex-direction:column;background:var(--night)}
 .hm{display:flex;align-items:center;height:30px;flex:none;padding:0 8px 0 100px;border-bottom:1px solid var(--seam)}
 .hm .wt{flex:1;text-align:center;font-size:13px;color:var(--ash)}
-.wbs{display:flex}.wb{width:28px;height:28px;display:grid;place-items:center}.wb span{width:14px;height:14px;border-radius:50%;background:var(--w);display:grid;place-items:center}.wb svg{opacity:0;transition:opacity .12s}.wbs:hover svg,.wb:focus-visible svg{opacity:1}
+.wbs{display:flex}.hm .wbs{opacity:0;transform:translateX(16px);transition:opacity .2s,transform .2s cubic-bezier(.2,.8,.2,1)}.hm:hover .wbs,.hm .wbs:focus-within{opacity:1;transform:none}.wb{width:28px;height:28px;display:grid;place-items:center}.wb span{width:14px;height:14px;border-radius:50%;background:var(--w);display:grid;place-items:center}.wb svg{opacity:0;transition:opacity .12s}.wbs:hover svg,.wb:focus-visible svg{opacity:1}
 .app{flex:1;min-height:0;display:flex}
 .bar{width:264px;flex:none;display:flex;flex-direction:column;gap:8px;padding:12px 10px;border-right:1px solid var(--seam)}.bar.slim{width:64px;align-items:center}.slim .lb{display:none!important}.bar:not(.slim) .so{display:none!important}
 .top{display:flex;align-items:center;gap:2px;flex:none;width:100%}.slim .top{justify-content:center}

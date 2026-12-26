@@ -61,7 +61,7 @@ const sw = (k, n, s) => `<div class="opt"><div><div class="n">${n}</div><div cla
 const seg = (k, n, s, o) => `<div class="opt"><div><div class="n">${n}</div><div class="s">${s}</div></div><div class="segs">${o.map(([v, l]) => `<button class="seg" aria-pressed="${S.set[k] === v}" ${act('set', [k, v])}>${l}</button>`).join('')}</div></div>`;
 const does = (c, n, s, l) => `<div class="opt"><div><div class="n">${n}</div><div class="s">${s}</div></div><button class="btn" ${act(c)}>${l}</button></div>`;
 const CATS = {
-  look: ['Appearance', () => seg('theme', 'Theme', 'Dark and light both follow DotBase.', [['dark', 'Dark'], ['light', 'Light']]) + sw('waves', 'Waves on the new tab page', 'The picture behind the search box.') + sw('count', 'Show how much was blocked', 'The counter under your favourites.')],
+  look: ['Appearance', () => seg('theme', 'Theme', 'Dark and light both follow DotBase.', [['dark', 'Dark'], ['light', 'Light']]) + seg('frame', 'Title bar', 'The desktop\'s own bar, or Surf\'s thin bar with round buttons.', [['desktop', 'Desktop'], ['surf', 'Surf']]) + sw('waves', 'Waves on the new tab page', 'The picture behind the search box.') + sw('count', 'Show how much was blocked', 'The counter under your favourites.')],
   start: ['Startup', () => seg('start', 'When Surf opens', 'What you see first.', [['new', 'New tab page'], ['last', 'Last tabs']]) + does('default', 'Default browser', 'Open links from other apps in Surf.', 'Make Surf the default')],
   shields: ['Shields', () => sw('block', 'Block ads and trackers', 'You can still turn it off for a single site.') + seg('level', 'Blocking strength', 'Aggressive also removes social media buttons and embeds, and can break some sites.', [['standard', 'Standard'], ['aggressive', 'Aggressive']]) + (WIN ? '' : sw('cookies', 'Block cross-site cookies', 'Stops companies from following you between sites.')) + does('lists', 'Filter lists', esc(S.lists), 'Update now')],
   privacy: ['Privacy', () => sw('clear', 'Clear browsing data on exit', 'History, cookies and cache go when Surf closes.') + does('wipe', 'Clear browsing data now', 'Removes history, cookies and cache. Signs you out of sites.', 'Clear')],
@@ -108,7 +108,7 @@ window.draw = (s) => {
   S = s; look();
   if (POP) return drawPop();
   if (!$('.root')) document.body.innerHTML = '<div class="root"><header class="hm" id="hm"></header><div class="app"><nav id="bar" class="bar" aria-label="Surf"></nav><div id="main"></div></div></div>';
-  $('#hm').style.display = S.full ? 'none' : ''; put('hm', `<span class="ell wt">${esc(S.tab.page === 'new' ? (S.priv ? 'Surf, private' : 'Surf') : S.tab.title)}</span>${winButtons(false)}`);
+  $('#hm').style.display = S.full || S.set.frame !== 'surf' ? 'none' : ''; put('hm', `<span class="ell wt">${esc(S.tab.page === 'new' ? (S.priv ? 'Surf, private' : 'Surf') : S.tab.title)}</span>${winButtons(false)}`);
   $('#bar').className = S.wide ? 'bar' : 'bar slim'; $('#bar').style.display = S.video ? 'none' : ''; put('bar', bar());
   const a = $('#address'); if (a && document.activeElement !== a) a.value = S.tab.page ? '' : S.tab.url;
   const key = S.tab.id + (S.tab.page || '');
@@ -155,7 +155,7 @@ addEventListener('keydown', (e) => {
 });
 if (POP) { addEventListener('blur', () => { if (kind !== 'win' && kind !== 'text') send('blur'); }); document.documentElement.addEventListener('mouseleave', () => { if (kind === 'win') send('cold'); }); }
 else {
-  const edge = (e) => { if (!WIN || !S || S.full) return ''; const g = 5, w = innerWidth, h = innerHeight; return (e.clientY < g ? 'n' : e.clientY > h - g ? 's' : '') + (e.clientX < g ? 'w' : e.clientX > w - g ? 'e' : ''); };
+  const edge = (e) => { if (!WIN || !S || S.full || S.set.frame !== 'surf') return ''; const g = 5, w = innerWidth, h = innerHeight; return (e.clientY < g ? 'n' : e.clientY > h - g ? 's' : '') + (e.clientX < g ? 'w' : e.clientX > w - g ? 'e' : ''); };
   addEventListener('mousemove', (e) => { const d = edge(e); document.documentElement.style.cursor = d ? d + '-resize' : ''; });
   addEventListener('mousedown', (e) => { const d = edge(e); send('press'); if (e.button) return; if (d) { e.preventDefault(); return send('edge', d); } if (e.target.closest('.hm') && !e.target.closest('button')) { e.preventDefault(); send(e.detail === 2 ? 'max' : 'drag'); } });
 }
