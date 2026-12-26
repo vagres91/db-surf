@@ -51,6 +51,9 @@ impl View {
     pub fn reload(&self) {
         self.w.reload();
     }
+    pub fn mute(&self, on: bool) {
+        self.w.set_is_muted(on);
+    }
     pub fn stop(&self) {
         self.w.stop_loading();
     }
@@ -385,6 +388,14 @@ impl Shared {
         };
         let (s, n, now) = (self.clone(), nav.clone(), Cell::new(None));
         w.connect_load_changed(move |w, e| {
+            if matches!(e, LoadEvent::Started | LoadEvent::Redirected) {
+                // https in place of http, and no trackers in the address: the engine has only just started, so the old request stops here.
+                if let Some((u, _)) = store::rewrite(&w.uri().unwrap_or_default()) {
+                    w.stop_loading();
+                    w.load_uri(&u);
+                    return;
+                }
+            }
             if e != LoadEvent::Finished {
                 s.filter(w, &w.uri().unwrap_or_default(), &now);
             }
@@ -411,7 +422,9 @@ impl Shared {
             true
         });
         let s = self.clone();
-        w.connect_web_process_terminated(move |_, _| s.send(Ev::Failed(id, "The page stopped working.".into())));
+        w.connect_web_process_terminated(move |_, _| s.send(Ev::Crashed(id)));
+        let s = self.clone();
+        w.connect_is_playing_audio_notify(move |w| s.send(Ev::Audio(id, w.is_playing_audio())));
 
         let s = self.clone();
         w.connect_enter_fullscreen(move |_| {

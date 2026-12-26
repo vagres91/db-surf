@@ -29,6 +29,11 @@ pub struct View {
 }
 
 impl View {
+    pub fn mute(&self, on: bool) {
+        if let Ok(w) = windows::core::Interface::cast::<ICoreWebView2_8>(&self.web.webview()) {
+            let _ = unsafe { w.SetIsMuted(on) };
+        }
+    }
     fn new(web: wry::WebView) -> Self {
         View { web, finding: RefCell::default() }
     }
@@ -314,7 +319,7 @@ impl Shared {
         };
         let web_cell: Rc<RefCell<Option<wry::WebView>>> = Rc::default();
         let (n, wc) = (nav.clone(), web_cell.clone());
-        let (s1, s2, s3, s4, s5) = (self.clone(), self.clone(), self.clone(), self.clone(), self.clone());
+        let (s1, s2, s3, s4, s5, s6) = (self.clone(), self.clone(), self.clone(), self.clone(), self.clone(), self.clone());
         let mut ctx = self.context.borrow_mut();
         let web = WebViewBuilder::new_with_web_context(&mut ctx)
             .with_url(url)
@@ -332,6 +337,10 @@ impl Shared {
             })
             .with_document_title_changed_handler(move |t| s2.send(Ev::Title(id, t)))
             .with_navigation_handler(move |url| {
+                if let Some((u, _)) = store::rewrite(&url) {
+                    s6.send(Ev::Redirect(id, u));
+                    return false;
+                }
                 let scheme = url.split(':').next().unwrap_or("").to_ascii_lowercase();
                 if ["http", "https", "about", "blob", "data", "file", "javascript"].contains(&scheme.as_str()) {
                     return true;
@@ -368,6 +377,19 @@ impl Shared {
                 let _ = s.SetIsPasswordAutosaveEnabled(true);
                 let _ = s.SetIsGeneralAutofillEnabled(true);
             }
+        }
+        if let Ok(w8) = windows::core::Interface::cast::<ICoreWebView2_8>(&web.webview()) {
+            let s = self.clone();
+            let handler = IsDocumentPlayingAudioChangedEventHandler::create(Box::new(move |sender, _| {
+                if let Some(w) = sender.and_then(|w| windows::core::Interface::cast::<ICoreWebView2_8>(&w).ok()) {
+                    let mut on = BOOL::default();
+                    let _ = unsafe { w.IsDocumentPlayingAudio(&mut on) };
+                    s.send(Ev::Audio(id, on.as_bool()));
+                }
+                Ok(())
+            }));
+            let mut token = 0;
+            let _ = unsafe { w8.add_IsDocumentPlayingAudioChanged(&handler, &mut token) };
         }
         *web_cell.borrow_mut() = None;
         Ok(View::new(web))

@@ -37,6 +37,12 @@ pub enum Ev {
     Title(u64, String),
     /// The address of the site's own icon, as the page names it.
     Icon(u64, String),
+    /// Sound started or stopped in a tab.
+    Audio(u64, bool),
+    /// The page's process died.
+    Crashed(u64),
+    /// Open this address in the tab instead: https, or without trackers.
+    Redirect(u64, String),
     /// The page finished loading, so it belongs in the history.
     Done(u64),
     Blocked { id: u64, host: String },
@@ -89,6 +95,10 @@ struct Tab {
     title: String,
     loading: bool,
     icon: Option<String>,
+    pinned: bool,
+    muted: bool,
+    audio: bool,
+    crashed: Option<Instant>,
     back: bool,
     fwd: bool,
     blocked: Vec<String>,
@@ -99,7 +109,7 @@ struct Tab {
 
 impl Tab {
     fn new(page: &str) -> Self {
-        Tab { id: plat::next_id(), page: Some(page.into()), from: None, view: None, url: String::new(), title: String::new(), loading: false, icon: None, back: false, fwd: false, blocked: vec![], error: None, reader: None, zoom: 1.0 }
+        Tab { id: plat::next_id(), page: Some(page.into()), from: None, view: None, url: String::new(), title: String::new(), loading: false, icon: None, pinned: false, muted: false, audio: false, crashed: None, back: false, fwd: false, blocked: vec![], error: None, reader: None, zoom: 1.0 }
     }
     fn name(&self) -> String {
         match self.page.as_deref() {
@@ -140,6 +150,8 @@ struct App {
     note: String,
     sources: Value,
     dirty: bool,
+    /// Changes that can wait a moment to be drawn, like the blocked count.
+    soon: bool,
     unsaved_count: bool,
     quit: bool,
 }
@@ -184,10 +196,10 @@ impl App {
         let t = self.tab();
         let page = |p: &str| t.page.as_deref() == Some(p);
         json!({
-            "tabs": self.tabs.iter().map(|t| json!({"id": t.id, "page": t.page, "url": t.url, "title": t.name(), "loading": t.loading, "icon": t.icon})).collect::<Vec<_>>(),
+            "tabs": self.tabs.iter().map(|t| json!({"id": t.id, "page": t.page, "url": t.url, "title": t.name(), "loading": t.loading, "icon": t.icon, "pinned": t.pinned, "muted": t.muted, "audio": t.audio})).collect::<Vec<_>>(),
             "tab": {
                 "id": t.id, "page": t.page, "url": t.url, "title": t.name(), "loading": t.loading && t.page.is_none(),
-                "back": self.can_back(), "fwd": self.can_fwd(), "blocked": t.blocked, "error": t.error, "reader": t.reader,
+                "back": self.can_back(), "fwd": self.can_fwd(), "blocked": t.blocked, "error": t.error, "reader": t.reader, "pinned": t.pinned, "muted": t.muted, "audio": t.audio,
             },
             "set": self.store.set, "wide": self.store.on("wide"), "priv": self.private, "full": self.full(), "video": self.video,
             "pop": self.popped, "marked": self.store.marked(&t.url), "siteOn": self.store.site_on(&host_of(&t.url)),
@@ -332,6 +344,7 @@ impl App {
             self.cur = id;
         }
         self.refresh();
+        self.save_session();
         if !background {
             self.focus();
         }
@@ -339,6 +352,8 @@ impl App {
 
     /// Sends a tab to a site, making its page view the first time.
     fn load(&mut self, id: u64, url: &str) {
+        let fixed = store::rewrite(url).map(|(u, _)| u);
+        let url = fixed.as_deref().unwrap_or(url);
         let Some(i) = self.tabs.iter().position(|t| t.id == id) else { return };
         let t = &mut self.tabs[i];
         if t.page.is_some() {
@@ -441,7 +456,8 @@ impl App {
     fn save_session(&self) {
         let urls: Vec<&str> = self.tabs.iter().filter(|t| t.page.is_none()).map(|t| t.url.as_str()).collect();
         let at = self.tabs.iter().filter(|t| t.page.is_none()).position(|t| t.id == self.cur);
-        self.store.save("session.json", &json!({"urls": urls, "at": at}));
+        let pinned: Vec<&str> = self.tabs.iter().filter(|t| t.page.is_none() && t.pinned).map(|t| t.url.as_str()).collect();
+        self.store.save("session.json", &json!({"urls": urls, "at": at, "pinned": pinned}));
     }
 
     fn back(&mut self) {
@@ -573,6 +589,36 @@ impl App {
                     self.fill_login(if num > 0 { Some(num) } else { None });
                 } else if n > 1 {
                     self.show_pop("logins");
+                }
+            }
+            "pin" => {
+                let id = if num > 0 { num } else { self.cur };
+                if let Some(i) = self.tabs.iter().position(|t| t.id == id) {
+                    let mut t = self.tabs.remove(i);
+                    t.pinned = !t.pinned;
+                    // Pinned tabs sit together at the top.
+                    let at = self.tabs.iter().take_while(|t| t.pinned).count();
+                    self.tabs.insert(at, t);
+                    self.save_session();
+                    self.refresh();
+                }
+            }
+            "mute" => {
+                let id = if num > 0 { num } else { self.cur };
+                if let Some(t) = self.by_id(id) {
+                    t.muted = !t.muted;
+                    let m = t.muted;
+                    if let Some(v) = &t.view {
+                        v.mute(m);
+                    }
+                    self.dirty = true;
+                }
+            }
+            "dup" => {
+                let t = self.tab();
+                if t.page.is_none() {
+                    let url = t.url.clone();
+                    self.open(&url, false);
                 }
             }
             "fillcard" => {
@@ -764,6 +810,7 @@ impl App {
             }
             "level" => self.update_lists(false),
             "cookies" => self.host.cookies(self.store.on("cookies")),
+            "https" | "cleanurl" => store::set_privacy(self.store.on("cleanurl"), self.store.on("https")),
             "frame" => {
                 self.window.set_decorations(!self.own_frame());
                 self.refresh();
@@ -875,6 +922,28 @@ impl App {
                     self.save_session();
                 }
             }
+            Ev::Audio(id, on) => {
+                if let Some(t) = self.by_id(id) {
+                    t.audio = on;
+                    self.dirty = true;
+                }
+            }
+            Ev::Crashed(id) => {
+                let Some(t) = self.by_id(id) else { return };
+                // Bring it back once by itself; if it dies again straight away, say so.
+                if t.crashed.is_some_and(|at| at.elapsed() < Duration::from_secs(20)) {
+                    (t.error, t.loading) = (Some("The page stopped working. It may need more memory than is free.".into()), false);
+                } else {
+                    t.crashed = Some(Instant::now());
+                    let url = t.url.clone();
+                    self.load(id, &url);
+                }
+                self.refresh();
+            }
+            Ev::Redirect(id, url) => {
+                self.load(id, &url);
+                self.refresh();
+            }
             Ev::Icon(id, icon) => {
                 if let Some(t) = self.by_id(id) {
                     t.icon = Some(icon);
@@ -896,6 +965,7 @@ impl App {
             Ev::Done(id) => {
                 let Some(t) = self.by_id(id) else { return };
                 if t.error.is_none() {
+                    store::upgrade_worked(&t.url.clone());
                     let (url, name) = (t.url.clone(), t.name());
                     self.store.visit(&url, &name);
                     // Fill a saved sign-in right away, but only over a secure connection.
@@ -912,10 +982,16 @@ impl App {
                     t.blocked.push(host);
                     self.store.add_blocked(1);
                     self.unsaved_count = true;
-                    self.dirty = true;
+                    self.soon = true;
                 }
             }
             Ev::Failed(id, why) => {
+                let url = self.by_id(id).map(|t| t.url.clone()).unwrap_or_default();
+                if let Some(plain) = store::upgrade_failed(&url) {
+                    self.load(id, &plain);
+                    self.refresh();
+                    return;
+                }
                 if let Some(t) = self.by_id(id) {
                     (t.error, t.loading) = (Some(why), false);
                     self.refresh();
@@ -1135,16 +1211,28 @@ fn main() {
     window.set_visible(true);
     let mut app = App {
         window, host, ui, pop, proxy, private, tabs: vec![], cur: 0, closed: vec![], popped: None, pop_h: 60.0, pad: plat::pad(), pop_gone: None, dl_dot: false, video: false,
-        lists: "Reading the lists…".into(), shared, vault: vault::Vault::open(&store.dir, private), offer: None, note: String::new(), sources: Value::Null, dirty: true, unsaved_count: false, quit: false, store,
+        lists: "Reading the lists…".into(), shared, vault: vault::Vault::open(&store.dir, private), offer: None, note: String::new(), sources: Value::Null, dirty: true, soon: false, unsaved_count: false, quit: false, store,
     };
     app.sync_rules();
+    store::set_privacy(app.store.on("cleanurl"), app.store.on("https"));
     app.update_lists(false);
 
     let last = app.store.session();
-    if !private && app.store.set["start"] == "last" {
+    let pinned: Vec<&str> = last["pinned"].as_array().into_iter().flatten().filter_map(|u| u.as_str()).collect();
+    let all = !private && app.store.set["start"] == "last";
+    if !private {
+        // Pinned tabs always come back; the rest only when Surf is set to reopen them.
+        let mut rest = pinned.clone();
         for u in last["urls"].as_array().into_iter().flatten().filter_map(|u| u.as_str()) {
-            app.open(u, false);
+            let pin = rest.iter().position(|p| *p == u).map(|i| rest.remove(i)).is_some();
+            if pin || all {
+                app.open(u, false);
+                app.tab_mut().pinned = pin;
+            }
         }
+        app.save_session();
+    }
+    if all {
         if let Some(id) = last["at"].as_u64().and_then(|i| app.tabs.get(i as usize)).map(|t| t.id) {
             app.pick(id);
         }
@@ -1158,6 +1246,7 @@ fn main() {
     }
 
     let mut saved = Instant::now();
+    let mut drawn = Instant::now();
     event_loop.run(move |event, _, flow| {
         *flow = ControlFlow::Wait;
         match event {
@@ -1166,8 +1255,16 @@ fn main() {
             Event::WindowEvent { event: WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. }, .. } => app.refresh(),
             _ => {}
         }
+        if app.soon && !app.dirty {
+            if drawn.elapsed() >= Duration::from_millis(250) {
+                app.dirty = true;
+            } else {
+                *flow = ControlFlow::WaitUntil(drawn + Duration::from_millis(250));
+            }
+        }
         if app.dirty {
-            app.dirty = false;
+            (app.dirty, app.soon) = (false, false);
+            drawn = Instant::now();
             app.draw();
         }
         if app.unsaved_count && (app.quit || saved.elapsed() > Duration::from_secs(10)) {
@@ -1192,7 +1289,11 @@ fn main() {
             return;
         }
         if let Some(again) = plat::tick(&app.window, &app.proxy, app.full()) {
-            *flow = ControlFlow::WaitUntil(Instant::now() + again);
+            let at = Instant::now() + again;
+            *flow = match *flow {
+                ControlFlow::WaitUntil(t) if t < at => ControlFlow::WaitUntil(t),
+                _ => ControlFlow::WaitUntil(at),
+            };
         }
     });
 }

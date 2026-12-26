@@ -34,7 +34,7 @@ fn defaults() -> Value {
     json!({
         "theme": "dark", "waves": true, "count": true, "start": "new", "block": true,
         "level": "standard", "cookies": true, "clear": false, "engine": "DuckDuckGo", "wide": false,
-        "frame": "surf", "fill": true
+        "frame": "surf", "fill": true, "https": true, "cleanurl": true
     })
 }
 
@@ -240,6 +240,116 @@ pub fn host_of(u: &str) -> String {
     url::Url::parse(u).ok().and_then(|u| u.host_str().map(|h| h.trim_start_matches("www.").to_string())).unwrap_or_default()
 }
 
+/// What Surf does to an address before it is opened.
+#[derive(Default)]
+pub struct Privacy {
+    pub clean: bool,
+    pub https: bool,
+    /// Sites that answered only over plain http, or sent Surf back to it.
+    pub plain: std::collections::HashSet<String>,
+    last: Option<(String, std::time::Instant)>,
+    /// Sites just moved to https, until they answer.
+    pub moved: std::collections::HashSet<String>,
+}
+
+pub static PRIVACY: std::sync::Mutex<Option<Privacy>> = std::sync::Mutex::new(None);
+
+/// Query parameters that only exist to follow people from site to site.
+const TRACKING: &[&str] = &["fbclid", "gclid", "dclid", "gbraid", "wbraid", "msclkid", "mc_eid", "mc_cid", "igshid", "igsh", "yclid", "twclid", "ttclid", "_hsenc", "_hsmi", "__hsfp", "__hssc", "__hstc", "mkt_tok", "oly_anon_id", "oly_enc_id", "vero_id", "vero_conv", "rb_clickid", "s_cid", "ml_subscriber", "ml_subscriber_hash", "srsltid", "_openstat", "wickedid", "ck_subscriber_id", "si", "ref_src", "ref_url"];
+
+fn tracking(key: &str, host: &str) -> bool {
+    let k = key.to_ascii_lowercase();
+    if k.starts_with("utm_") {
+        return true;
+    }
+    // "si" and "ref_src" mean something else on most sites; strip them only where they are trackers.
+    match k.as_str() {
+        "si" => ["youtube.com", "youtu.be", "open.spotify.com"].iter().any(|h| host == *h || host.ends_with(&format!(".{h}"))),
+        "ref_src" | "ref_url" => host == "twitter.com" || host == "x.com" || host.ends_with(".twitter.com"),
+        _ => TRACKING.contains(&k.as_str()),
+    }
+}
+
+/// The address without its tracking parameters, if it had any.
+pub fn clean_url(u: &str) -> Option<String> {
+    let mut url = url::Url::parse(u).ok()?;
+    if !matches!(url.scheme(), "http" | "https") || url.query().is_none() {
+        return None;
+    }
+    let host = url.host_str().unwrap_or("").trim_start_matches("www.").to_string();
+    let pairs: Vec<(String, String)> = url.query_pairs().map(|(k, v)| (k.into_owned(), v.into_owned())).collect();
+    let kept: Vec<&(String, String)> = pairs.iter().filter(|(k, _)| !tracking(k, &host)).collect();
+    if kept.len() == pairs.len() {
+        return None;
+    }
+    if kept.is_empty() {
+        url.set_query(None);
+    } else {
+        url.query_pairs_mut().clear().extend_pairs(kept.iter().map(|(k, v)| (k.as_str(), v.as_str())));
+    }
+    Some(url.to_string())
+}
+
+fn local(host: &str) -> bool {
+    host == "localhost" || host.ends_with(".local") || host.ends_with(".localhost") || host.ends_with(".internal") || host.ends_with(".lan") || host.parse::<std::net::IpAddr>().is_ok() || host.starts_with('[') || !host.contains('.')
+}
+
+/// The address Surf opens instead, if any: https in place of http, and no trackers.
+/// The flag says whether it was moved to https.
+pub fn rewrite(u: &str) -> Option<(String, bool)> {
+    let mut g = PRIVACY.lock().ok()?;
+    let p = g.as_mut()?;
+    let mut out = if p.clean { clean_url(u) } else { None };
+    let mut up = false;
+    let cur = out.clone().unwrap_or_else(|| u.to_string());
+    if p.https && cur.starts_with("http://") {
+        let host = host_of(&cur);
+        let now = std::time::Instant::now();
+        // Sent back to http right after an upgrade: the site has no https, so leave it be.
+        let again = p.last.as_ref().is_some_and(|(h, t)| *h == host && now.duration_since(*t).as_secs() < 5);
+        if again {
+            p.plain.insert(host.clone());
+        }
+        if !local(&host) && !p.plain.contains(&host) {
+            p.moved.insert(host.clone());
+            p.last = Some((host, now));
+            out = Some(format!("https://{}", &cur[7..]));
+            up = true;
+        }
+    }
+    out.map(|o| (o, up))
+}
+
+/// Called when an address failed to open. If Surf had moved it to https,
+/// the site is remembered as http-only and its http address comes back.
+pub fn upgrade_failed(u: &str) -> Option<String> {
+    let rest = u.strip_prefix("https://")?;
+    let host = host_of(u);
+    let mut g = PRIVACY.lock().ok()?;
+    let p = g.as_mut()?;
+    if !p.moved.remove(&host) {
+        return None;
+    }
+    p.plain.insert(host);
+    Some(format!("http://{rest}"))
+}
+
+/// The site answered over https, so it stays there.
+pub fn upgrade_worked(u: &str) {
+    if let Ok(mut g) = PRIVACY.lock() {
+        if let Some(p) = g.as_mut() {
+            p.moved.remove(&host_of(u));
+        }
+    }
+}
+
+pub fn set_privacy(clean: bool, https: bool) {
+    if let Ok(mut g) = PRIVACY.lock() {
+        let p = g.get_or_insert_with(Privacy::default);
+        (p.clean, p.https) = (clean, https);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -263,5 +373,20 @@ mod tests {
     fn hosts() {
         assert_eq!(host_of("https://www.example.com:80/x"), "example.com");
         assert_eq!(host_of("about:blank"), "");
+    }
+
+    #[test]
+    fn rewrites() {
+        set_privacy(true, true);
+        assert_eq!(clean_url("https://a.com/x?utm_source=n&id=3&fbclid=z").as_deref(), Some("https://a.com/x?id=3"));
+        assert_eq!(clean_url("https://a.com/x?utm_source=n").as_deref(), Some("https://a.com/x"));
+        assert_eq!(clean_url("https://a.com/x?si=1"), None);
+        assert_eq!(clean_url("https://youtu.be/abc?si=1").as_deref(), Some("https://youtu.be/abc"));
+        assert_eq!(rewrite("http://example.org/a?gclid=1"), Some(("https://example.org/a".into(), true)));
+        assert_eq!(rewrite("http://127.0.0.1:8123/"), None);
+        assert_eq!(rewrite("http://router/"), None);
+        // Bounced back to http straight away: left alone after that.
+        assert_eq!(rewrite("http://example.org/a"), None);
+        assert_eq!(rewrite("http://example.org/b"), None);
     }
 }
