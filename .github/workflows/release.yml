@@ -59,3 +59,23 @@ jobs:
           if gh release view "v$v" >/dev/null 2>&1; then echo "v$v is already out"; exit 0; fi
           gh release create "v$v" dist/* --target "$GITHUB_SHA" --title "Surf v$v" --notes "- **Linux** (Ubuntu, Debian, DotOS): \`db-surf_${v}_amd64.deb\`, install with \`sudo apt install ./db-surf_${v}_amd64.deb\` or from the DotBase Store.
           - **Windows 10/11**: \`Surf_${v}_x64.exe\`, just run it."
+
+  # This repo is private, so DotBase Store gets Surf from the latest public release of dotbase-store.
+  # Needs the secret STORE_RELEASE_TOKEN (dotbase-store only, Contents: read and write).
+  store:
+    needs: release
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ secrets.STORE_RELEASE_TOKEN }}
+      STORE_REPO: vagres91/dotbase-store
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: deb, path: dist }
+      - run: |
+          if [ -z "$GH_TOKEN" ]; then echo "::error::STORE_RELEASE_TOKEN secret is missing, so Surf was not published to $STORE_REPO."; exit 1; fi
+          deb=$(basename dist/db-surf_*.deb)
+          tag=$(gh release view --repo "$STORE_REPO" --json tagName --jq .tagName)
+          gh release upload "$tag" "dist/$deb" --repo "$STORE_REPO" --clobber
+          # Only the newest Surf stays on the release, so the Store cannot pick an old one.
+          gh release view "$tag" --repo "$STORE_REPO" --json assets --jq '.assets[].name' | grep '^db-surf_' | grep -vxF "$deb" |
+            while read -r old; do gh release delete-asset "$tag" "$old" --repo "$STORE_REPO" --yes; done || true
