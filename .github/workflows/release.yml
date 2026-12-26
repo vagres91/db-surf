@@ -1,10 +1,10 @@
 name: Release
 
-# Push a tag (git tag v0.1.1 && git push origin v0.1.1) and this builds the Linux .deb and
-# the Windows .exe and puts both on that tag's GitHub release.
+# Every push to main builds the Linux .deb and the Windows .exe. When Cargo.toml has a version
+# that has no release yet, both go on a new release v<version>; raise the version to publish.
 on:
   push:
-    tags: ["v*"]
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -22,9 +22,6 @@ jobs:
       - run: cargo build --release && packaging/build-deb.sh
       - uses: actions/upload-artifact@v4
         with: { name: deb, path: dist/*.deb }
-      - if: startsWith(github.ref, 'refs/tags/')
-        env: { GH_TOKEN: "${{ github.token }}" }
-        run: gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --title "Surf $GITHUB_REF_NAME" --notes "Linux .deb and Windows .exe."; gh release upload "$GITHUB_REF_NAME" dist/*.deb --clobber
 
   windows:
     runs-on: windows-latest
@@ -48,7 +45,17 @@ jobs:
           Stop-Process $p
       - uses: actions/upload-artifact@v4
         with: { name: exe, path: dist/*.exe }
-      - if: startsWith(github.ref, 'refs/tags/')
-        shell: bash
-        env: { GH_TOKEN: "${{ github.token }}" }
-        run: gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --title "Surf $GITHUB_REF_NAME" --notes "Linux .deb and Windows .exe."; gh release upload "$GITHUB_REF_NAME" dist/*.exe --clobber
+
+  release:
+    needs: [linux, windows]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { path: dist, merge-multiple: true }
+      - env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          v=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          if gh release view "v$v" >/dev/null 2>&1; then echo "v$v is already out"; exit 0; fi
+          gh release create "v$v" dist/* --target "$GITHUB_SHA" --title "Surf v$v" --notes "- **Linux** (Ubuntu, Debian, DotOS): \`db-surf_${v}_amd64.deb\`, install with \`sudo apt install ./db-surf_${v}_amd64.deb\` or from the DotBase Store.
+          - **Windows 10/11**: \`Surf_${v}_x64.exe\`, just run it."
