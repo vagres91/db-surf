@@ -60,3 +60,8 @@ h1{margin:0}p{margin:0}
 .muted{color:var(--ash);font-size:13px}
 @media(max-width:820px){.doors{grid-template-columns:repeat(3,minmax(0,1fr))}.menu{width:168px}.body{padding:24px 22px}.hi{font-size:38px}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+.note{margin:14px 0;padding:12px 14px;border-radius:10px;background:color-mix(in srgb,var(--ac) 12%,transparent);color:var(--ink)}
+.h2{font-size:18px;margin:30px 0 6px}.pw{font:13px ui-monospace,monospace;color:var(--haze);min-width:90px;text-align:right;user-select:text;-webkit-user-select:text}.pw.on{color:var(--ink)}
+.li .btn{min-height:32px;padding:0 10px;font-size:13px}
+.cardf{display:grid;grid-template-columns:2fr 2fr 1fr 1fr;gap:12px;align-items:end}.cardf label{display:flex;flex-direction:column;gap:6px;color:var(--haze);font-size:13px}.cardf label:nth-child(5){grid-column:span 2}.cardf .btn{grid-column:span 2}
+.cardf input{height:40px;padding:0 12px;border-radius:10px;background:var(--well);border:1px solid var(--seam2);color:var(--ink);font-size:15px}.cardf input:focus{border-color:var(--atext)}

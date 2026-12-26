@@ -1,6 +1,6 @@
 [package]
 name = "db-surf"
-version = "0.1.2"
+version = "0.2.0"
 edition = "2024"
 description = "Surf, a small private browser in DotBase style"
 license = "MPL-2.0"
@@ -30,6 +30,7 @@ gtk = "0.19"
 webkit2gtk = { version = "3.1", features = ["v2_40"] }
 webkit2gtk-sys = { version = "3.1", features = ["v2_40"] }
 javascriptcore-rs = "2"
+dbus-secret-service = "4"
 
 [target.'cfg(windows)'.dependencies]
 aes-gcm = "0.10"

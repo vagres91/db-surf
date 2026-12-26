@@ -25,7 +25,9 @@ const EDGE: f64 = 5.0;
 /// Runs in a script world of its own, so pages can neither see it nor send messages through it.
 const WATCH: &str = r#"(()=>{let n=0;const s=(t,u)=>{if(u&&/^http/.test(u)&&n++<400)webkit.messageHandlers.surf.postMessage(t+' '+u)};
 addEventListener('error',(e)=>{const t=e.target;if(t&&t.tagName)s(t.tagName,t.currentSrc||t.src||t.href)},true);
-addEventListener('load',()=>{for(const f of document.querySelectorAll('iframe'))s('IFRAME',f.src)})})()"#;
+addEventListener('load',()=>{for(const f of document.querySelectorAll('iframe'))s('IFRAME',f.src)});
+if(top!==self)return;let last='';const grab=(f)=>{const ps=[...(f||document).querySelectorAll('input[type=password]')].filter(p=>p.value);if(!ps.length)return;const p=ps[ps.length-1],ins=[...(f||document).querySelectorAll('input')];let u='';for(let i=ins.indexOf(p)-1;i>=0;i--){const x=ins[i];if(/^(text|email|tel|)$/.test(x.type||'')&&x.value){u=x.value;break}}const m=JSON.stringify({u,p:p.value});if(m!==last){last=m;webkit.messageHandlers.surf.postMessage('LOGIN '+m)}};
+addEventListener('submit',e=>grab(e.target),true);addEventListener('click',e=>{const b=e.target.closest&&e.target.closest('button,input[type=submit],[role=button]');if(b)grab(b.form||b.closest('form'))},true);addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.type==='password')grab(e.target.form)},true)})()"#;
 
 pub fn next_id() -> u64 {
     static N: AtomicU64 = AtomicU64::new(1);
@@ -82,6 +84,10 @@ impl View {
         self.w.evaluate_javascript(js, None, None, gio::Cancellable::NONE, move |r| {
             then(r.ok().and_then(|v| v.to_json(0)).unwrap_or_default().into());
         });
+    }
+    /// Runs a fill script where the page's own scripts can't see it.
+    pub fn fill(&self, js: &str) {
+        self.w.evaluate_javascript(js, Some("surf"), None, gio::Cancellable::NONE, |_| ());
     }
     /// Finds text: `step` 0 starts a search (or ends it when `text` is empty), 1 and -1 move on.
     pub fn find(&self, text: &str, step: i32) {
@@ -187,6 +193,21 @@ pub fn show_file(p: &Path) {
     if asked.is_err() {
         open_path(p.parent().unwrap_or(p));
     }
+}
+
+pub fn copy(text: &str) {
+    gtk::Clipboard::get(&gdk::SELECTION_CLIPBOARD).set_text(text);
+}
+
+/// Asks for a file to read. Blocks until the person has picked one.
+pub fn pick_file(title: &str, pattern: &str) -> Option<PathBuf> {
+    let d = gtk::FileChooserNative::new(Some(title), None::<&gtk::Window>, gtk::FileChooserAction::Open, Some("Open"), Some("Cancel"));
+    let f = gtk::FileFilter::new();
+    f.add_pattern(pattern);
+    f.set_name(Some(pattern));
+    d.add_filter(f);
+    let r = d.run();
+    (r == gtk::ResponseType::Accept).then(|| d.filename()).flatten()
 }
 
 pub fn make_default() {
@@ -335,6 +356,14 @@ impl Shared {
                 let (Some(text), Some(v)) = (r.js_value().map(|v| v.to_string()), v.upgrade()) else { return };
                 let page = v.uri().unwrap_or_default();
                 let Some((tag, url)) = text.split_once(' ') else { return };
+                if tag == "LOGIN" {
+                    // The address is the view's own, never one the page could claim.
+                    if let Ok(m) = serde_json::from_str::<serde_json::Value>(url) {
+                        let (user, pass) = (m["u"].as_str().unwrap_or("").to_string(), m["p"].as_str().unwrap_or("").to_string());
+                        s.send(Ev::Login { id, url: page.to_string(), user, pass });
+                    }
+                    return;
+                }
                 let kind = match tag { "IMG" => "image", "SCRIPT" => "script", "LINK" => "stylesheet", "IFRAME" => "sub_frame", "VIDEO" | "AUDIO" | "SOURCE" => "media", _ => "other" };
                 if s.rules.borrow().on(&page) && shield::blocks(&s.engine, url, &page, kind) {
                     s.send(Ev::Blocked { id, host: store::host_of(url) });

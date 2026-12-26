@@ -70,6 +70,10 @@ impl View {
             }
         });
     }
+    /// Windows has no separate script world, so the fill script runs beside the page's own.
+    pub fn fill(&self, js: &str) {
+        self.eval(js);
+    }
     pub fn find(&self, text: &str, step: i32) {
         if step == 0 {
             *self.finding.borrow_mut() = text.into();
@@ -134,6 +138,17 @@ pub fn open_path(p: &Path) {
 
 pub fn show_file(p: &Path) {
     let _ = std::process::Command::new("explorer").arg(format!("/select,{}", p.display())).spawn();
+}
+
+pub fn copy(text: &str) {
+    if let Ok(mut c) = arboard::Clipboard::new() {
+        let _ = c.set_text(text);
+    }
+}
+
+pub fn pick_file(title: &str, pattern: &str) -> Option<PathBuf> {
+    let ext = pattern.trim_start_matches("*.");
+    rfd::FileDialog::new().set_title(title).add_filter(ext, &[ext]).pick_file()
 }
 
 pub fn make_default() {
@@ -347,6 +362,13 @@ impl Shared {
         drop(ctx);
         shortcuts(&web, self.proxy.clone());
         self.block(id, &web);
+        // Pages can't reach Surf here, so WebView2's own password saving does that part.
+        if let Ok(s) = unsafe { web.webview().Settings() }.and_then(|s| windows::core::Interface::cast::<ICoreWebView2Settings4>(&s)) {
+            unsafe {
+                let _ = s.SetIsPasswordAutosaveEnabled(true);
+                let _ = s.SetIsGeneralAutofillEnabled(true);
+            }
+        }
         *web_cell.borrow_mut() = None;
         Ok(View::new(web))
     }

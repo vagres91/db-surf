@@ -6,12 +6,14 @@
 //! program; pages get no bridge at all.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod import;
 mod instance;
 #[cfg_attr(target_os = "linux", path = "linux.rs")]
 #[cfg_attr(windows, path = "windows.rs")]
 mod plat;
 mod shield;
 mod store;
+mod vault;
 
 use plat::{Host, View};
 use serde_json::{Value, json};
@@ -50,6 +52,10 @@ pub enum Ev {
     Video(bool),
     Download { id: u64, name: String, path: String, size: u64, pct: u64, state: &'static str },
     Reader(u64, String),
+    /// A page sent a sign-in form with a password in it.
+    Login { id: u64, url: String, user: String, pass: String },
+    /// What was read from another browser, in the background.
+    Imported(String, import::Found),
     News(shield::News),
     /// Another start of Surf passed its addresses on.
     Remote(Vec<String>),
@@ -125,6 +131,11 @@ struct App {
     video: bool,
     lists: String,
     shared: shield::Shared,
+    vault: Result<vault::Vault, String>,
+    /// A password waiting for "Save", with the site it belongs to.
+    offer: Option<(String, String, String)>,
+    note: String,
+    sources: Value,
     dirty: bool,
     unsaved_count: bool,
     quit: bool,
@@ -181,6 +192,13 @@ impl App {
             "hist": if page("history") { &self.store.hist[..self.store.hist.len().min(500)] } else { &[] },
             "dls": self.store.dls, "dlDot": self.dl_dot, "today": self.store.today(), "lists": self.lists,
             "ver": env!("CARGO_PKG_VERSION"), "pad": self.pad,
+            "vault": if page("settings") { self.vault.as_ref().map(|v| v.summary()).unwrap_or_else(|e| json!({"error": e})) } else { Value::Null },
+            "offer": self.offer.as_ref().map(|(u, user, _)| json!({"host": host_of(u), "user": user})),
+            "fillable": self.vault.as_ref().map_or(0, |v| if t.page.is_none() { v.logins_for(&t.url).len() } else { 0 }),
+            "cardCount": self.vault.as_ref().map_or(0, |v| v.cards.len()),
+            "logins": if self.popped == Some("logins") { self.vault.as_ref().map(|v| v.logins_for(&t.url).iter().map(|l| json!({"id": l["id"], "user": l["user"]})).collect::<Vec<_>>()).unwrap_or_default() } else { vec![] },
+            "cardList": if self.popped == Some("cards") { self.vault.as_ref().map(|v| v.summary()["cards"].clone()).unwrap_or_default() } else { Value::Null },
+            "sources": self.sources, "note": self.note,
         })
     }
 
@@ -213,6 +231,7 @@ impl App {
             Some("dl") => (x + 10.0, y + 12.0, 340.0, ph),
             Some("shield") => (x + 10.0, h - 10.0 - ph, 340.0, ph),
             Some("menu") => (x + 10.0, h - 10.0 - ph, 270.0, ph),
+            Some("save" | "logins" | "cards") => (w - 360.0, y + 12.0, 340.0, ph),
             Some("win") => (w - 112.0, 12.0, 94.0, ph),
             _ => (0.0, 0.0, 10.0, 10.0),
         };
@@ -516,6 +535,9 @@ impl App {
         let num = v.as_u64().unwrap_or(0);
         // Most choices close the panel they were made in.
         if from_pop && !["ready", "size", "blur", "unpop", "cold", "q", "find", "findnext", "findprev", "site", "pop", "min"].contains(&c) {
+            if self.popped == Some("save") && c != "savepw" && c != "neverpw" {
+                self.offer = None;
+            }
             self.hide_pop(false);
         }
         match c {
@@ -524,7 +546,96 @@ impl App {
                 self.pop_h = v.as_f64().unwrap_or(60.0) - 2.0 * self.pad;
                 self.layout();
             }
-            "blur" | "press" => self.hide_pop(false),
+            "blur" | "press" if self.popped != Some("save") => self.hide_pop(false),
+            "savepw" => {
+                if let (Some((url, user, pass)), Ok(v)) = (self.offer.take(), self.vault.as_mut()) {
+                    v.put_login(&url, &user, &pass);
+                    v.save();
+                }
+                self.dirty = true;
+            }
+            "neverpw" => {
+                if let (Some((url, ..)), Ok(v)) = (self.offer.take(), self.vault.as_mut()) {
+                    v.never.push(host_of(&url));
+                    v.save();
+                }
+            }
+            "nopw" => {
+                self.offer = None;
+                self.hide_pop(true);
+            }
+            "fillpw" => {
+                let n = self.vault.as_ref().map_or(0, |v| v.logins_for(&self.tab().url).len());
+                if num > 0 || n == 1 {
+                    self.fill_login(if num > 0 { Some(num) } else { None });
+                } else if n > 1 {
+                    self.show_pop("logins");
+                }
+            }
+            "fillcard" => {
+                if num > 0 {
+                    self.fill_card(num);
+                } else {
+                    self.show_pop("cards");
+                }
+            }
+            "reveal" => {
+                if let Some(p) = self.vault.as_ref().ok().and_then(|v| v.secret(num)) {
+                    self.ui.eval(&format!("revealed({num},{})", json!(p)));
+                }
+            }
+            "copypw" => {
+                if let Some(p) = self.vault.as_ref().ok().and_then(|v| v.secret(num)) {
+                    plat::copy(&p);
+                    self.note = "Password copied.".into();
+                    self.dirty = true;
+                }
+            }
+            "delpw" => {
+                if let Ok(v) = self.vault.as_mut() {
+                    v.remove(num);
+                }
+                self.dirty = true;
+            }
+            "unnever" => {
+                if let Ok(v) = self.vault.as_mut() {
+                    v.never.retain(|h| h != text);
+                    v.save();
+                }
+                self.dirty = true;
+            }
+            "addcard" => {
+                self.note = match self.vault.as_mut().map_err(|e| e.as_str()).and_then(|vt| vt.put_card(v)) {
+                    Ok(()) => "Card saved.".into(),
+                    Err(e) => e.into(),
+                };
+                self.dirty = true;
+            }
+            "csv" => {
+                if let Some(path) = plat::pick_file("Choose the passwords file you exported", "*.csv") {
+                    let text = std::fs::read_to_string(&path).unwrap_or_default();
+                    self.note = match self.vault.as_mut().map_err(|e| e.clone()).and_then(|v| v.import_csv(&text)) {
+                        Ok(n) => format!("{n} passwords imported. You can delete the CSV file now, it is not encrypted."),
+                        Err(e) => e,
+                    };
+                    self.dirty = true;
+                }
+            }
+            "sources" => {
+                self.sources = import::listed();
+                self.dirty = true;
+            }
+            "import" => {
+                if let Some(src) = import::sources().into_iter().find(|s| s.id == text) {
+                    self.note = format!("Reading {}…", src.name);
+                    self.dirty = true;
+                    let proxy = self.proxy.clone();
+                    std::thread::spawn(move || {
+                        let f = import::read(&src);
+                        let _ = proxy.send_event(Ev::Imported(src.name.clone(), f));
+                    });
+                }
+            }
             "cold" if self.popped == Some("win") => self.hide_pop(false),
             "unpop" => self.hide_pop(true),
             "pop" => {
@@ -546,6 +657,10 @@ impl App {
             "new" => self.add("new"),
             "page" => self.page(text),
             "section" => {
+                self.note.clear();
+                if text == "import" {
+                    self.sources = import::listed();
+                }
                 self.page("settings");
                 self.ui.eval(&format!("section({})", json!(text)));
             }
@@ -655,6 +770,21 @@ impl App {
         self.dirty = true;
     }
 
+    fn fill_login(&mut self, id: Option<u64>) {
+        let url = self.tab().url.clone();
+        let Ok(v) = self.vault.as_mut() else { return };
+        let list = v.logins_for(&url);
+        let Some(l) = (match id { Some(id) => list.into_iter().find(|l| l["id"] == id), None => list.into_iter().next() }) else { return };
+        let (lid, js) = (l["id"].as_u64().unwrap_or(0), vault::fill_script(Some((l["user"].as_str().unwrap_or(""), l["pass"].as_str().unwrap_or(""))), None));
+        v.used(lid);
+        self.with_view(|w| w.fill(&js));
+    }
+
+    fn fill_card(&mut self, id: u64) {
+        let Some(js) = self.vault.as_ref().ok().and_then(|v| v.card(id)).map(|c| vault::fill_script(None, Some(c))) else { return };
+        self.with_view(|w| w.fill(&js));
+    }
+
     fn star(&mut self) {
         let t = self.tab();
         if t.page.is_none() && !self.private {
@@ -756,6 +886,11 @@ impl App {
                 if t.error.is_none() {
                     let (url, name) = (t.url.clone(), t.name());
                     self.store.visit(&url, &name);
+                    // Fill a saved sign-in right away, but only over a secure connection.
+                    let safe = url.starts_with("https://") || ["localhost", "127.0.0.1"].contains(&host_of(&url).as_str());
+                    if safe && id == self.cur && self.store.on("fill") && self.vault.as_ref().is_ok_and(|v| !v.logins_for(&url).is_empty()) {
+                        self.fill_login(None);
+                    }
                 }
                 self.dirty = true;
             }
@@ -788,6 +923,42 @@ impl App {
                     self.refresh();
                     self.focus();
                 }
+            }
+            Ev::Login { id, url, user, pass } => {
+                let Ok(v) = self.vault.as_ref() else { return };
+                let host = host_of(&url);
+                if pass.len() > 1000 || user.len() > 500 || v.never.contains(&host) || v.knows(&url, &user, &pass) || self.private {
+                    return;
+                }
+                self.offer = Some((url, user, pass));
+                if id == self.cur {
+                    self.show_pop("save");
+                }
+            }
+            Ev::Imported(name, f) => {
+                let (nb, nh) = (f.bookmarks.len(), f.history.len());
+                for (u, t) in f.bookmarks {
+                    if !self.store.marked(&u) {
+                        self.store.marks.push(json!({"url": u, "title": t}));
+                    }
+                }
+                self.store.save("bookmarks.json", &json!(self.store.marks));
+                let mut seen: HashSet<String> = self.store.hist.iter().filter_map(|h| h["url"].as_str().map(String::from)).collect();
+                for (u, t, at) in f.history {
+                    if seen.insert(u.clone()) {
+                        self.store.hist.push(json!({"url": u, "title": t, "t": at}));
+                    }
+                }
+                self.store.hist.sort_by_key(|h| std::cmp::Reverse(h["t"].as_u64().unwrap_or(0)));
+                self.store.hist.truncate(5000);
+                self.store.save_hist();
+                let np = self.vault.as_mut().map_or(0, |v| v.import_logins(f.logins));
+                let mut note = format!("From {name}: {nb} bookmarks, {nh} history entries, {np} new passwords.");
+                if f.locked > 0 {
+                    note += &format!(" {} passwords stay locked in {name}. Export them there as a CSV file and use Import passwords from a file.", if name.starts_with("Firefox") || name.starts_with("LibreWolf") { "Its".to_string() } else { f.locked.to_string() });
+                }
+                self.note = note;
+                self.dirty = true;
             }
             Ev::Key(k) => self.key(k),
             Ev::Pick(n) => {
@@ -952,7 +1123,7 @@ fn main() {
     window.set_visible(true);
     let mut app = App {
         window, host, ui, pop, proxy, private, tabs: vec![], cur: 0, closed: vec![], popped: None, pop_h: 60.0, pad: plat::pad(), pop_gone: None, dl_dot: false, video: false,
-        lists: "Reading the lists…".into(), shared, dirty: true, unsaved_count: false, quit: false, store,
+        lists: "Reading the lists…".into(), shared, vault: vault::Vault::open(&store.dir, private), offer: None, note: String::new(), sources: Value::Null, dirty: true, unsaved_count: false, quit: false, store,
     };
     app.sync_rules();
     app.update_lists(false);
