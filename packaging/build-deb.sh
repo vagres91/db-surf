@@ -7,8 +7,8 @@ d=target/deb/db-surf_${v}_amd64
 rm -rf "$d"; mkdir -p "$d/DEBIAN" "$d/usr/bin" "$d/usr/share/applications" "$d/usr/share/doc/db-surf"
 install -m755 target/release/db-surf "$d/usr/bin/db-surf"
 install -m644 packaging/db-surf.desktop "$d/usr/share/applications/db-surf.desktop"
-for s in 16 32 48 64 128 256 512; do install -Dm644 packaging/icons/$s/db-surf.png "$d/usr/share/icons/hicolor/${s}x${s}/apps/db-surf.png"; done
-install -Dm644 assets/surf-icon.svg "$d/usr/share/icons/hicolor/scalable/apps/db-surf.svg"
+for s in 16 32 48 64 128 256 512; do install -Dm644 packaging/icons/$s/db-surf.png "$d/usr/share/icons/hicolor/${s}x${s}/apps/db-surf-browser.png"; done
+install -Dm644 assets/surf-icon.svg "$d/usr/share/icons/hicolor/scalable/apps/db-surf-browser.svg"
 printf 'Surf\nSource: https://github.com/vagres91/db-surf\nLicense: MPL-2.0\n' > "$d/usr/share/doc/db-surf/copyright"
 cat > "$d/DEBIAN/control" <<C
 Package: db-surf
@@ -31,6 +31,7 @@ cat > "$d/DEBIAN/postinst" <<'P'
 set -e
 command -v update-desktop-database >/dev/null && update-desktop-database -q /usr/share/applications || true
 command -v gtk-update-icon-cache >/dev/null && gtk-update-icon-cache -q -t /usr/share/icons/hicolor || true
+touch /usr/share/icons/hicolor 2>/dev/null || true
 P
 chmod 755 "$d/DEBIAN/postinst"; cp "$d/DEBIAN/postinst" "$d/DEBIAN/postrm"
 mkdir -p dist
