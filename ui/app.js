@@ -57,7 +57,7 @@ function bar() {
 <button class="side more${S.pop === 'menu' || S.pop === 'shield' || t.page === 'settings' ? ' on' : ''}" ${act('pop', 'menu')} aria-label="Settings and more" title="Settings and more">${ic('sliders', 19)}<span class="lb">Settings and more</span></button>`;
 }
 
-function list(rows, empty) { return `<div style="margin:0 -12px">${rows.join('')}</div>${rows.length ? '' : `<p style="color:var(--haze);font-size:16px">${empty}</p>`}`; }
+function list(rows, empty) { return `<div class="lst">${rows.join('')}</div>${rows.length ? '' : `<p style="color:var(--haze);font-size:16px">${empty}</p>`}`; }
 const item = (open, icon, n, s, tm, del, label) => `<div class="row li"><button ${open}>${icon}<span style="flex:1"><span class="n ell">${esc(n)}</span><span class="s ell">${esc(s)}</span></span>${tm ? `<time>${tm}</time>` : ''}</button><button class="ib" ${del} aria-label="${esc(label)}" title="${esc(label)}">${ic('x', 16)}</button></div>`;
 const when = (ms) => { const d = new Date(ms), t = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false }); return d.toDateString() === new Date().toDateString() ? t : d.toLocaleDateString([], { day: 'numeric', month: 'short' }) + ', ' + t; };
 
@@ -118,7 +118,7 @@ function put(id, html) {
   const k = keep && document.getElementById(keep[0]); if (k) { k.value = keep[1]; k.focus(); k.setSelectionRange(keep[2], keep[3]); }
   return true;
 }
-const look = () => { document.body.className = (S.set.theme === 'light' ? 'lt' : 'dk') + (WIN ? ' win' : ''); document.body.style.setProperty('--ac', S.priv ? '#b08cff' : '#1fbf8f'); document.body.style.setProperty('--pad', S.pad + 'px'); document.body.classList.toggle('flat', !S.pad); };
+const look = () => { document.body.className = (S.set.theme === 'light' ? 'lt' : 'dk') + (WIN ? ' win' : ''); document.body.style.setProperty('--ac', S.priv ? '#b08cff' : '#17b2d3'); document.body.style.setProperty('--pad', S.pad + 'px'); document.body.classList.toggle('flat', !S.pad); };
 
 let seen = '';
 window.draw = (s) => {

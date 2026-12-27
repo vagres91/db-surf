@@ -68,3 +68,7 @@ h1{margin:0}p{margin:0}
 .fav{position:relative;overflow:hidden}.fav img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;padding:3px;background:#fff;border-radius:inherit}
 .fw{position:relative;display:flex;flex:none}.snd,.pn{position:absolute;display:grid;place-items:center;width:14px;height:14px;border-radius:50%;background:var(--ac);color:#06110d;box-shadow:0 0 0 2px var(--night,#0a0b0f)}.snd{right:-5px;bottom:-5px}.snd.off{background:#8a8f9c}.pn{left:-6px;top:-6px;background:var(--atext);color:#06110d}
 .tab.pinned .tb{font-weight:600}
+.body>div{max-width:1100px;margin:0 auto}
+.lst{margin:0 -12px}.lst:not(:empty){padding:6px;border-radius:16px;background:color-mix(in srgb,var(--hull) 70%,transparent);border:1px solid var(--seam)}
+@media(min-width:1400px){.body{padding:48px 64px 72px}.hd{margin-bottom:28px}.hd h1{font-size:40px}.li>button:first-child{min-height:66px;gap:16px}.li .fav{width:40px;height:40px;font-size:16px}.li .n{font-size:16.5px}.li .s{font-size:14px}.li time{font-size:14px}.menu{width:250px;padding:32px 14px}.menu .side{height:46px;font-size:15.5px}.opt{padding:22px 0}.opt .n{font-size:16.5px}.opt .s{font-size:15px}}
+@media(min-width:2200px){.body>div{max-width:1280px}.body{font-size:16px}}
