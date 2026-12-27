@@ -816,6 +816,7 @@ impl App {
             "level" => self.update_lists(false),
             "cookies" => self.host.cookies(self.store.on("cookies")),
             "https" | "cleanurl" => store::set_privacy(self.store.on("cleanurl"), self.store.on("https")),
+            "theme" | "webdark" => self.web_dark(),
             "frame" => {
                 self.window.set_decorations(!self.own_frame());
                 self.refresh();
@@ -823,6 +824,18 @@ impl App {
             _ => {}
         }
         self.dirty = true;
+    }
+
+    /// Websites go dark with Surf's dark theme, unless that is switched off.
+    fn web_dark(&self) {
+        let on = self.store.set["theme"].as_str() == Some("dark") && self.store.on("webdark");
+        store::DARK.store(on, std::sync::atomic::Ordering::Relaxed);
+        self.host.dark(on);
+        for t in &self.tabs {
+            if let Some(v) = &t.view {
+                v.dark(on);
+            }
+        }
     }
 
     fn fill_login(&mut self, id: Option<u64>) {
@@ -1230,6 +1243,7 @@ fn main() {
     };
     app.sync_rules();
     store::set_privacy(app.store.on("cleanurl"), app.store.on("https"));
+    app.web_dark();
     app.update_lists(false);
 
     let last = app.store.session();

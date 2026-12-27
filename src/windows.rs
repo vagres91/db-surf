@@ -29,6 +29,10 @@ pub struct View {
 }
 
 impl View {
+    /// Tells the page to prefer dark or light; Surf's dark script follows that.
+    pub fn dark(&self, on: bool) {
+        let _ = self.web.set_theme(if on { wry::Theme::Dark } else { wry::Theme::Light });
+    }
     pub fn mute(&self, on: bool) {
         if let Ok(w) = windows::core::Interface::cast::<ICoreWebView2_8>(&self.web.webview()) {
             let _ = unsafe { w.SetIsMuted(on) };
@@ -324,6 +328,8 @@ impl Shared {
         let web = WebViewBuilder::new_with_web_context(&mut ctx)
             .with_url(url)
             .with_incognito(self.private)
+            .with_theme(if store::dark() { wry::Theme::Dark } else { wry::Theme::Light })
+            .with_initialization_script(store::DARK_JS)
             .with_focused(false)
             .with_browser_accelerator_keys(true)
             .with_devtools(true)
@@ -484,6 +490,8 @@ impl Host {
     }
 
     pub fn cookies(&self, _: bool) {}
+
+    pub fn dark(&self, _: bool) {}
 
     pub fn lists(&self, _: Vec<(String, String)>, _: &Path) {}
 

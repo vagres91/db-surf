@@ -32,7 +32,7 @@ pub fn data_dir() -> PathBuf {
 
 fn defaults() -> Value {
     json!({
-        "theme": "dark", "waves": true, "count": true, "start": "new", "block": true,
+        "theme": "dark", "webdark": true, "waves": true, "count": true, "start": "new", "block": true,
         "level": "standard", "cookies": true, "clear": false, "engine": "DuckDuckGo", "wide": false,
         "frame": "surf", "fill": true, "https": true, "cleanurl": true
     })
@@ -392,6 +392,25 @@ pub fn upgrade_worked(u: &str) {
         }
     }
 }
+
+/// Websites follow Surf's dark theme.
+pub static DARK: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn dark() -> bool {
+    DARK.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// Runs in every page's top frame. A site that has a dark look of its own keeps it; a light one
+/// is turned dark, with its pictures and videos turned back so they keep their colours.
+/// It is on while the engine tells pages to prefer dark, which Surf does only while this is on.
+pub const DARK_JS: &str = r#"(()=>{if(window.__surfDark||window.top!==window)return;const mq=matchMedia('(prefers-color-scheme: dark)');let on=mq.matches,st=null;
+const lum=c=>{const m=(c||'').match(/[\d.]+/g);if(!m||m.length<3)return -1;if(m.length>3&&+m[3]<.1)return -1;return(.2126*m[0]+.7152*m[1]+.0722*m[2])/255};
+const light=()=>{const d=document.documentElement,b=document.body;let l=lum(getComputedStyle(d).backgroundColor);if(l<0&&b)l=lum(getComputedStyle(b).backgroundColor);if(l<0)l=/dark/.test(getComputedStyle(d).colorScheme||'')?0:1;return l>.5};
+const css='html{filter:invert(.93) hue-rotate(180deg)!important;background:#fff!important;min-height:100%}img,video,picture,canvas,embed,object,iframe,svg image,[style*="background-image"],[role=img]{filter:invert(1) hue-rotate(180deg)!important}img img,picture img,[style*="background-image"] img{filter:none!important}';
+const apply=()=>{const d=document.documentElement;if(!d)return;if(on&&!st&&light()){st=document.createElement('style');st.id='surf-dark';st.textContent=css;d.appendChild(st)}};
+window.__surfDark=v=>{on=v;if(!v&&st){st.remove();st=null}else apply()};
+document.addEventListener('DOMContentLoaded',apply);addEventListener('load',()=>setTimeout(apply,60));mq.addEventListener('change',e=>window.__surfDark(e.matches));if(document.readyState!=='loading')apply()})();"#;
 
 pub fn set_privacy(clean: bool, https: bool) {
     if let Ok(mut g) = PRIVACY.lock() {

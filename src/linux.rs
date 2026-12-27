@@ -54,6 +54,8 @@ impl View {
     pub fn mute(&self, on: bool) {
         self.w.set_is_muted(on);
     }
+    /// On Linux the whole program prefers dark at once; see `Host::dark`.
+    pub fn dark(&self, _: bool) {}
     pub fn stop(&self) {
         self.w.stop_loading();
     }
@@ -354,6 +356,7 @@ impl Shared {
         if let Some(m) = w.user_content_manager() {
             m.register_script_message_handler_in_world("surf", "surf");
             m.add_script(&UserScript::for_world(WATCH, UserContentInjectedFrames::AllFrames, UserScriptInjectionTime::Start, "surf", &[], &[]));
+            m.add_script(&UserScript::for_world(store::DARK_JS, UserContentInjectedFrames::TopFrame, UserScriptInjectionTime::Start, "surf", &[], &[]));
             let (s, v) = (self.clone(), w.downgrade());
             m.connect_script_message_received(Some("surf"), move |_, r| {
                 let (Some(text), Some(v)) = (r.js_value().map(|v| v.to_string()), v.upgrade()) else { return };
@@ -710,6 +713,13 @@ impl Host {
         v.slot.set_visible(show);
         self.raise(v);
         self.s.overlay.queue_resize();
+    }
+
+    /// Pages are told to prefer dark while websites follow the dark theme.
+    pub fn dark(&self, on: bool) {
+        if let Some(g) = gtk::Settings::default() {
+            g.set_gtk_application_prefer_dark_theme(on);
+        }
     }
 
     pub fn cookies(&self, block_cross_site: bool) {
