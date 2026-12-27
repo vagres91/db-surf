@@ -177,24 +177,74 @@ impl Store {
     }
 
     /// Bookmarks first, then history, matching every word that was typed.
+    /// What to offer under the address box: sites whose name starts with what was typed
+    /// (from bookmarks, history, then well-known sites), then pages that contain the words.
     pub fn suggest(&self, text: &str) -> Vec<Value> {
-        let words: Vec<String> = text.to_lowercase().split_whitespace().map(String::from).collect();
+        let q = text.trim().to_lowercase();
+        let words: Vec<&str> = q.split_whitespace().collect();
         if words.is_empty() {
             return vec![];
         }
+        let bare = |u: &str| host_of(u).trim_start_matches("www.").trim_start_matches("m.").to_string();
         let mut out: Vec<Value> = vec![];
-        for m in self.marks.iter().chain(self.hist.iter()) {
-            let hay = format!("{} {}", m["title"].as_str().unwrap_or(""), m["url"].as_str().unwrap_or("")).to_lowercase();
-            if words.iter().all(|w| hay.contains(w)) && !out.iter().any(|o| o["url"] == m["url"]) {
-                out.push(json!({"url": m["url"], "title": m["title"]}));
-                if out.len() == 5 {
-                    break;
+        let key = |u: &str| match url::Url::parse(u) {
+            Ok(x) if x.path() == "/" && x.query().is_none() => format!("home:{}", bare(u)),
+            _ => u.to_string(),
+        };
+        let add = |url: String, title: String, out: &mut Vec<Value>| {
+            if out.len() < 6 && !out.iter().any(|o| key(o["url"].as_str().unwrap_or("")) == key(&url)) {
+                out.push(json!({"url": url, "title": title}));
+            }
+        };
+        let mine: Vec<&Value> = self.marks.iter().chain(self.hist.iter()).collect();
+        // 1. Sites you know, by the start of their name: "git" finds github.com.
+        if words.len() == 1 && !q.contains(' ') {
+            let mut seen = std::collections::HashSet::new();
+            for m in &mine {
+                let u = m["url"].as_str().unwrap_or("");
+                let h = bare(u);
+                if h.starts_with(&q) && seen.insert(h.clone()) {
+                    let home = format!("https://{}/", host_of(u));
+                    let title = if u.trim_end_matches('/') == home.trim_end_matches('/') { m["title"].as_str().unwrap_or(&h).to_string() } else { h.clone() };
+                    add(home, title, &mut out);
                 }
+            }
+            for (h, title) in POPULAR {
+                if h.starts_with(&q) || title.to_lowercase().starts_with(&q) {
+                    add(format!("https://{h}/"), title.to_string(), &mut out);
+                }
+            }
+        }
+        // 2. Pages whose title or address holds every word.
+        for m in &mine {
+            let hay = format!("{} {}", m["title"].as_str().unwrap_or(""), m["url"].as_str().unwrap_or("")).to_lowercase();
+            if words.iter().all(|w| hay.contains(w)) {
+                add(m["url"].as_str().unwrap_or("").to_string(), m["title"].as_str().unwrap_or("").to_string(), &mut out);
             }
         }
         out
     }
 }
+
+/// Well-known sites offered while typing, before they are in the history.
+const POPULAR: &[(&str, &str)] = &[
+    ("google.com", "Google"), ("youtube.com", "YouTube"), ("github.com", "GitHub"), ("gitlab.com", "GitLab"), ("gmail.com", "Gmail"), ("mail.google.com", "Gmail"),
+    ("drive.google.com", "Google Drive"), ("docs.google.com", "Google Docs"), ("maps.google.com", "Google Maps"), ("translate.google.com", "Google Translate"),
+    ("wikipedia.org", "Wikipedia"), ("tr.wikipedia.org", "Vikipedi"), ("reddit.com", "Reddit"), ("x.com", "X"), ("twitter.com", "X (Twitter)"), ("instagram.com", "Instagram"),
+    ("facebook.com", "Facebook"), ("whatsapp.com", "WhatsApp"), ("web.whatsapp.com", "WhatsApp Web"), ("telegram.org", "Telegram"), ("web.telegram.org", "Telegram Web"),
+    ("discord.com", "Discord"), ("twitch.tv", "Twitch"), ("kick.com", "Kick"), ("netflix.com", "Netflix"), ("spotify.com", "Spotify"), ("open.spotify.com", "Spotify Web"),
+    ("linkedin.com", "LinkedIn"), ("tiktok.com", "TikTok"), ("pinterest.com", "Pinterest"), ("amazon.com", "Amazon"), ("amazon.com.tr", "Amazon Türkiye"),
+    ("stackoverflow.com", "Stack Overflow"), ("chatgpt.com", "ChatGPT"), ("claude.ai", "Claude"), ("gemini.google.com", "Gemini"), ("duckduckgo.com", "DuckDuckGo"),
+    ("bing.com", "Bing"), ("outlook.com", "Outlook"), ("office.com", "Microsoft 365"), ("apple.com", "Apple"), ("icloud.com", "iCloud"), ("microsoft.com", "Microsoft"),
+    ("steampowered.com", "Steam"), ("store.steampowered.com", "Steam Store"), ("epicgames.com", "Epic Games"), ("figma.com", "Figma"), ("notion.so", "Notion"),
+    ("trello.com", "Trello"), ("canva.com", "Canva"), ("dropbox.com", "Dropbox"), ("medium.com", "Medium"), ("npmjs.com", "npm"), ("crates.io", "crates.io"),
+    ("docs.rs", "Docs.rs"), ("rust-lang.org", "Rust"), ("python.org", "Python"), ("archlinux.org", "Arch Linux"), ("debian.org", "Debian"), ("ubuntu.com", "Ubuntu"),
+    ("kde.org", "KDE"), ("brave.com", "Brave"), ("mozilla.org", "Mozilla"), ("protonmail.com", "Proton Mail"), ("proton.me", "Proton"),
+    ("trendyol.com", "Trendyol"), ("hepsiburada.com", "Hepsiburada"), ("n11.com", "n11"), ("sahibinden.com", "Sahibinden"), ("yemeksepeti.com", "Yemeksepeti"),
+    ("getir.com", "Getir"), ("eksisozluk.com", "Ekşi Sözlük"), ("hurriyet.com.tr", "Hürriyet"), ("sozcu.com.tr", "Sözcü"), ("ntv.com.tr", "NTV"),
+    ("turkiye.gov.tr", "e-Devlet"), ("mhrs.gov.tr", "MHRS"), ("ziraatbank.com.tr", "Ziraat Bankası"), ("isbank.com.tr", "İş Bankası"), ("garantibbva.com.tr", "Garanti BBVA"),
+    ("akakce.com", "Akakçe"), ("letgo.com", "letgo"), ("blutv.com", "BluTV"), ("exxen.com", "Exxen"), ("disneyplus.com", "Disney+"), ("primevideo.com", "Prime Video"),
+];
 
 /// Turns what was typed into an address: a real address as it is, anything else as a search.
 pub fn resolve(text: &str, engine: &str) -> String {
@@ -388,5 +438,17 @@ mod tests {
         // Bounced back to http straight away: left alone after that.
         assert_eq!(rewrite("http://example.org/a"), None);
         assert_eq!(rewrite("http://example.org/b"), None);
+    }
+
+    #[test]
+    fn suggests_sites() {
+        let mut s = Store::open(true);
+        s.hist = vec![json!({"url": "https://www.youtube.com/watch?v=1", "title": "A video", "t": 1})];
+        let g = s.suggest("git");
+        assert_eq!(g[0]["url"], "https://github.com/");
+        let y = s.suggest("you");
+        assert!(y[0]["url"].as_str().unwrap().contains("youtube.com/"));
+        assert_eq!(y.iter().filter(|h| h["url"].as_str().unwrap().ends_with("youtube.com/")).count(), 1);
+        assert!(s.suggest("video").iter().any(|h| h["url"] == "https://www.youtube.com/watch?v=1"));
     }
 }

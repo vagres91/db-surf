@@ -700,8 +700,9 @@ impl App {
                 }
             }
             "q" => {
-                let hits = self.store.suggest(text);
-                self.pop.eval(&format!("found({})", json!(hits)));
+                let hits = if self.private { vec![] } else { self.store.suggest(text) };
+                let js = format!("found({})", json!(hits));
+                if from_pop { self.pop.eval(&js) } else { self.ui.eval(&js) }
             }
             "find" => self.with_view(|w| w.find(text, 0)),
             "findnext" => self.with_view(|w| w.find("", 1)),

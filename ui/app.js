@@ -130,7 +130,8 @@ window.draw = (s) => {
   const a = $('#address'); if (a && document.activeElement !== a) a.value = S.tab.page ? '' : S.tab.url;
   const key = S.tab.id + (S.tab.page || '');
   if (put('main', main()) && key !== seen) { const n = $('.scroll,.body,.new'); if (n) n.scrollTop = 0; }
-  if (key !== seen) { seen = key; const b = $('#big'); if (b) { b.value = ''; b.focus(); } }
+  if (key !== seen) { seen = key; hits = []; const b = $('#big'); if (b) { b.value = ''; b.focus(); } }
+  if (hits.length && !$('.sugg')) drawHits();
 };
 window.section = (k) => { cat = k; if (S) window.draw(S); };
 window.revealed = (id, p) => { const e = document.getElementById('pw' + id); if (e) { e.textContent = p; e.classList.add('on'); setTimeout(() => { e.textContent = '••••••••'; e.classList.remove('on'); }, 15000); } };
@@ -157,7 +158,8 @@ function drawPop(fresh) {
 }
 const measure = () => { const p = $('#pop'); if (p) requestAnimationFrame(() => send('size', Math.ceil(p.getBoundingClientRect().height))); };
 window.found = (h) => { hits = h; sel = -1; drawHits(); };
-function drawHits() { const el = $('#hits'); if (!el) return; el.innerHTML = hits.map((m, i) => `<button type="button" class="row${i === sel ? ' sel' : ''}" ${act('go', m.url)}>${fav(m.url)}<span style="flex:1"><span class="ell" style="display:block">${esc(m.title)}</span><span class="ell muted" style="display:block">${esc(m.url)}</span></span></button>`).join(''); el.style.paddingTop = hits.length ? '8px' : ''; measure(); }
+function sugg() { if (POP) return $('#hits'); const i = document.activeElement; if (!i || (i.id !== 'big' && i.id !== 'address')) return null; const f = i.closest('form'); let el = f.querySelector('.sugg'); if (!el) { el = document.createElement('div'); el.className = 'sugg'; f.appendChild(el); } return el; }
+function drawHits() { const el = sugg(); if (!el) return; if (!POP) el.hidden = !hits.length; el.innerHTML = hits.map((m, i) => `<button type="button" class="row${i === sel ? ' sel' : ''}" ${act('go', m.url)}>${fav(m.url)}<span style="flex:1"><span class="ell" style="display:block">${esc(m.title)}</span><span class="ell muted" style="display:block">${esc(m.url)}</span></span></button>`).join(''); el.style.paddingTop = hits.length ? '8px' : ''; measure(); }
 
 // --- input ---
 addEventListener('click', (e) => {
@@ -166,13 +168,14 @@ addEventListener('click', (e) => {
   send(b.dataset.c, b.dataset.v === undefined ? null : JSON.parse(b.dataset.v));
 });
 addEventListener('submit', (e) => { e.preventDefault(); if (e.target.id === 'cardf') { const d = Object.fromEntries(new FormData(e.target)); e.target.reset(); return send('addcard', d); } if (e.target.id === 'pt') return send('findnext'); const i = $('input', e.target), v = sel >= 0 && hits[sel] ? hits[sel].url : i.value.trim(); if (v) { i.blur(); send('go', v); } });
-addEventListener('input', (e) => { if (e.target.id === 'q') send(kind === 'text' ? 'find' : 'q', e.target.value); });
+addEventListener('input', (e) => { if (e.target.id === 'q') send(kind === 'text' ? 'find' : 'q', e.target.value); if (e.target.id === 'big' || e.target.id === 'address') send('q', e.target.value); });
+addEventListener('focusout', (e) => { if (!POP && (e.target.id === 'big' || e.target.id === 'address')) setTimeout(() => { if (document.activeElement !== e.target) { hits = []; sel = -1; document.querySelectorAll('.sugg').forEach((s) => s.remove()); } }, 200); });
 addEventListener('focusin', (e) => { if (e.target.id === 'address') setTimeout(() => e.target.select(), 0); });
 addEventListener('auxclick', (e) => { const t = e.target.closest('[data-mid]'); if (t && e.button === 1) send('close', +t.dataset.mid); });
 addEventListener('contextmenu', (e) => { if (e.target.tagName !== 'INPUT' && !e.target.closest('.read')) e.preventDefault(); });
 addEventListener('keydown', (e) => {
   if (e.key === 'Escape') { if (POP) send('unpop'); else if (e.target.id === 'address') { e.target.value = S.tab.page ? '' : S.tab.url; e.target.blur(); } }
-  if (kind === 'find' && hits.length && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) { e.preventDefault(); sel = (sel + (e.key === 'ArrowDown' ? 1 : -1) + hits.length) % hits.length; drawHits(); }
+  if ((kind === 'find' || (!POP && (e.target.id === 'big' || e.target.id === 'address'))) && hits.length && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) { e.preventDefault(); sel = (sel + (e.key === 'ArrowDown' ? 1 : -1) + hits.length) % hits.length; drawHits(); }
 });
 if (POP) { addEventListener('blur', () => { if (kind !== 'win' && kind !== 'text') send('blur'); }); document.documentElement.addEventListener('mouseleave', () => { if (kind === 'win') send('cold'); }); }
 else {
