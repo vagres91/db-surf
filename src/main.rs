@@ -6,6 +6,8 @@
 //! program; pages get no bridge at all.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+#[cfg(target_os = "linux")]
+mod appmenu;
 mod import;
 mod instance;
 #[cfg_attr(target_os = "linux", path = "linux.rs")]
@@ -43,6 +45,8 @@ pub enum Ev {
     Crashed(u64),
     /// Open this address in the tab instead: https, or without trackers.
     Redirect(u64, String),
+    /// A choice from the menus in the desktop's top bar.
+    Menu(String),
     /// The page finished loading, so it belongs in the history.
     Done(u64),
     Blocked { id: u64, host: String },
@@ -940,6 +944,11 @@ impl App {
                 }
                 self.refresh();
             }
+            Ev::Menu(cmd) => match cmd.split_once(':') {
+                Some(("k", k)) => self.key(k),
+                Some((c, v)) => self.command(&json!({"c": c, "v": v}).to_string(), false),
+                None => self.command(&json!({"c": cmd}).to_string(), false),
+            },
             Ev::Redirect(id, url) => {
                 self.load(id, &url);
                 self.refresh();
@@ -1209,6 +1218,11 @@ fn main() {
         plat::undecorate(&window);
     }
     window.set_visible(true);
+    #[cfg(target_os = "linux")]
+    {
+        use tao::platform::unix::WindowExtUnix;
+        appmenu::start(window.gtk_window(), proxy.clone());
+    }
     let mut app = App {
         window, host, ui, pop, proxy, private, tabs: vec![], cur: 0, closed: vec![], popped: None, pop_h: 60.0, pad: plat::pad(), pop_gone: None, dl_dot: false, video: false,
         lists: "Reading the lists…".into(), shared, vault: vault::Vault::open(&store.dir, private), offer: None, note: String::new(), sources: Value::Null, dirty: true, soon: false, unsaved_count: false, quit: false, store,

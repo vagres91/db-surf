@@ -1,6 +1,6 @@
 [package]
 name = "db-surf"
-version = "0.3.1"
+version = "0.4.0"
 edition = "2024"
 description = "Surf, a small private browser in DotBase style"
 license = "MPL-2.0"
@@ -31,6 +31,13 @@ webkit2gtk = { version = "3.1", features = ["v2_40"] }
 webkit2gtk-sys = { version = "3.1", features = ["v2_40"] }
 javascriptcore-rs = "2"
 dbus-secret-service = "4"
+dbus = "0.9"
+dbus-crossroads = "0.5"
+gdk-sys = "0.19"
+gdkwayland-sys = "0.19"
+wayland-client = "0.31"
+wayland-backend = { version = "0.3", features = ["client_system"] }
+wayland-protocols-plasma = { version = "0.3", features = ["client"] }
 
 [target.'cfg(windows)'.dependencies]
 aes-gcm = "0.10"

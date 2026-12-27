@@ -781,7 +781,7 @@ dependencies = [
 
 [[package]]
 name = "db-surf"
-version = "0.3.1"
+version = "0.4.0"
 dependencies = [
  "adblock",
  "aes",
@@ -791,8 +791,12 @@ dependencies = [
  "cbc",
  "chacha20poly1305",
  "csv",
+ "dbus",
+ "dbus-crossroads",
  "dbus-secret-service",
  "dirs",
+ "gdk-sys",
+ "gdkwayland-sys",
  "getrandom 0.3.4",
  "gtk",
  "javascriptcore-rs",
@@ -805,6 +809,9 @@ dependencies = [
  "tao",
  "ureq",
  "url",
+ "wayland-backend",
+ "wayland-client",
+ "wayland-protocols-plasma",
  "webkit2gtk",
  "webkit2gtk-sys",
  "webview2-com",
@@ -822,6 +829,15 @@ dependencies = [
  "libc",
  "libdbus-sys",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "dbus-crossroads"
+version = "0.5.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "64bff0bd181fba667660276c6b7ebdc50cff37ce593e7adf9e734f89c8f444e8"
+dependencies = [
+ "dbus",
 ]
 
 [[package]]
@@ -3860,6 +3876,19 @@ dependencies = [
  "bitflags",
  "wayland-backend",
  "wayland-client",
+ "wayland-scanner",
+]
+
+[[package]]
+name = "wayland-protocols-plasma"
+version = "0.3.12"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2b6d8cf1eb2c1c31ed1f5643c88a6e53538129d4af80030c8cabd1f9fa884d91"
+dependencies = [
+ "bitflags",
+ "wayland-backend",
+ "wayland-client",
+ "wayland-protocols",
  "wayland-scanner",
 ]
 
