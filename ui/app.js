@@ -52,7 +52,7 @@ function bar() {
 <div class="tl">${S.tabs.map((q) => {
     const n = esc(q.title), a = q.id === t.id;
     const snd = q.audio || q.muted ? `<i class="snd${q.muted ? ' off' : ''}">${ic(q.muted ? 'mute' : 'vol', 10)}</i>` : '', pin = q.pinned ? `<i class="pn">${ic('pin', 10)}</i>` : '';
-    return `<div class="tab${a ? ' on' : ''}${q.pinned ? ' pinned' : ''}" title="${n}" data-mid="${q.id}"><button class="tb" ${act('pick', q.id)} ${a ? 'aria-current="page"' : ''} aria-label="${n}${q.pinned ? ', pinned' : ''}${q.muted ? ', muted' : q.audio ? ', playing sound' : ''}"><span class="fw">${q.page ? `<span style="color:var(--atext)">${ic('surf', 20)}</span>` : fav(q.url, q.loading ? 'load' : '', q.icon)}${snd}${pin}</span><span class="ell lb" style="flex:1">${n}</span></button>${q.audio || q.muted ? `<button class="ib lb x" ${act('mute', q.id)} aria-label="${q.muted ? 'Unmute' : 'Mute'} ${n}" title="${q.muted ? 'Unmute' : 'Mute'}">${ic(q.muted ? 'mute' : 'vol', 14)}</button>` : ''}${q.pinned ? '' : `<button class="ib lb x" ${act('close', q.id)} aria-label="Close ${n}">${ic('x', 14)}</button>`}${a ? '<b class="lb"></b>' : ''}</div>`;
+    return `<div class="tab${a ? ' on' : ''}${q.pinned ? ' pinned' : ''}${q.asleep ? ' zz' : ''}" title="${n}" data-mid="${q.id}"><button class="tb" ${act('pick', q.id)} ${a ? 'aria-current="page"' : ''} aria-label="${n}${q.pinned ? ', pinned' : ''}${q.muted ? ', muted' : q.audio ? ', playing sound' : ''}"><span class="fw">${q.page ? `<span style="color:var(--atext)">${ic('surf', 20)}</span>` : fav(q.url, q.loading ? 'load' : '', q.icon)}${snd}${pin}</span><span class="ell lb" style="flex:1">${n}</span></button>${q.audio || q.muted ? `<button class="ib lb x" ${act('mute', q.id)} aria-label="${q.muted ? 'Unmute' : 'Mute'} ${n}" title="${q.muted ? 'Unmute' : 'Mute'}">${ic(q.muted ? 'mute' : 'vol', 14)}</button>` : ''}${q.pinned ? '' : `<button class="ib lb x" ${act('close', q.id)} aria-label="Close ${n}">${ic('x', 14)}</button>`}${a ? '<b class="lb"></b>' : ''}</div>`;
   }).join('')}<button class="side nt" ${act('new')} aria-label="New tab" title="New tab">${ic('plus')}<span class="lb">New tab</span></button></div>
 <button class="side more${S.pop === 'menu' || S.pop === 'shield' || t.page === 'settings' ? ' on' : ''}" ${act('pop', 'menu')} aria-label="Settings and more" title="Settings and more">${ic('sliders', 19)}<span class="lb">Settings and more</span></button>`;
 }
@@ -67,7 +67,7 @@ const seg = (k, n, s, o) => `<div class="opt"><div><div class="n">${n}</div><div
 const does = (c, n, s, l) => `<div class="opt"><div><div class="n">${n}</div><div class="s">${s}</div></div><button class="btn" ${act(c)}>${l}</button></div>`;
 const CATS = {
   look: ['Appearance', () => seg('theme', 'Theme', 'Dark and light both follow DotBase.', [['dark', 'Dark'], ['light', 'Light']]) + sw('webdark', 'Dark websites', 'With the dark theme, light websites turn dark too. Sites with a dark look of their own keep it.') + seg('frame', 'Title bar', 'The desktop\'s own bar, or Surf\'s thin bar with round buttons.', [['desktop', 'Desktop'], ['surf', 'Surf']]) + sw('waves', 'Waves on the new tab page', 'The picture behind the search box.') + sw('count', 'Show how much was blocked', 'The counter under your favourites.')],
-  start: ['Startup', () => seg('start', 'When Surf opens', 'What you see first.', [['new', 'New tab page'], ['last', 'Last tabs']]) + does('default', 'Default browser', 'Open links from other apps in Surf.', 'Make Surf the default')],
+  start: ['Startup', () => seg('start', 'When Surf opens', 'What you see first.', [['new', 'New tab page'], ['last', 'Last tabs']]) + sw('sleep', 'Sleeping tabs', 'Tabs you have not looked at for a while let go of their memory, and load again when you open them. Keeps Surf quick with many tabs.') + does('default', 'Default browser', 'Open links from other apps in Surf.', 'Make Surf the default')],
   shields: ['Shields', () => sw('block', 'Block ads and trackers', 'You can still turn it off for a single site.') + seg('level', 'Blocking strength', 'Aggressive also removes social media buttons and embeds, and can break some sites.', [['standard', 'Standard'], ['aggressive', 'Aggressive']]) + (WIN ? '' : sw('cookies', 'Block cross-site cookies', 'Stops companies from following you between sites.')) + does('lists', 'Filter lists', esc(S.lists), 'Update now')],
   privacy: ['Privacy', () => sw('https', 'Upgrade connections to HTTPS', 'Opens sites over a secure connection when they offer one, and falls back when they don\'t.') + sw('cleanurl', 'Remove trackers from links', 'Takes out parts of addresses like utm_source and fbclid that follow you from site to site.') + sw('clear', 'Clear browsing data on exit', 'History, cookies and cache go when Surf closes.') + does('wipe', 'Clear browsing data now', 'Removes history, cookies and cache. Signs you out of sites.', 'Clear')],
   passwords: ['Passwords', () => { const v = S.vault || {}; if (v.error) return `<p class="note">${esc(v.error)}</p>`;
@@ -126,7 +126,7 @@ window.draw = (s) => {
   if (POP) return drawPop();
   if (!$('.root')) document.body.innerHTML = '<div class="root"><header class="hm" id="hm"></header><div class="app"><nav id="bar" class="bar" aria-label="Surf"></nav><div id="main"></div></div></div>';
   $('#hm').style.display = S.full || S.set.frame !== 'surf' ? 'none' : ''; put('hm', `<span class="ell wt">${esc(S.tab.page === 'new' ? (S.priv ? 'Surf, private' : 'Surf') : S.tab.title)}</span>${winButtons(false)}`);
-  $('#bar').className = S.wide ? 'bar' : 'bar slim'; $('#bar').style.display = S.video ? 'none' : ''; put('bar', bar());
+  $('#bar').className = S.wide ? 'bar' : 'bar slim'; $('#bar').style.display = S.video ? 'none' : ''; if (!drag || !drag.on) put('bar', bar());
   const a = $('#address'); if (a && document.activeElement !== a) a.value = S.tab.page ? '' : S.tab.url;
   const key = S.tab.id + (S.tab.page || '');
   if (put('main', main()) && key !== seen) { const n = $('.scroll,.body,.new'); if (n) n.scrollTop = 0; }
@@ -182,5 +182,53 @@ else {
   const edge = (e) => { if (!WIN || !S || S.full || S.set.frame !== 'surf') return ''; const g = 5, w = innerWidth, h = innerHeight; return (e.clientY < g ? 'n' : e.clientY > h - g ? 's' : '') + (e.clientX < g ? 'w' : e.clientX > w - g ? 'e' : ''); };
   addEventListener('mousemove', (e) => { const d = edge(e); document.documentElement.style.cursor = d ? d + '-resize' : ''; });
   addEventListener('mousedown', (e) => { const d = edge(e); send('press'); if (e.button) return; if (d) { e.preventDefault(); return send('edge', d); } if (e.target.closest('.hm') && !e.target.closest('button')) { e.preventDefault(); send(e.detail === 2 ? 'max' : 'drag'); } });
+}
+// --- dragging tabs: up and down the list to reorder, out of the bar for a window of its own ---
+let drag = null, dragged = false;
+function dragTo(e) {
+  const d = drag, list = $('.tl'); if (!list) return;
+  const r = list.getBoundingClientRect();
+  d.out = e.clientX < 0 || e.clientY < 0 || e.clientX > innerWidth || e.clientY > innerHeight || e.clientX > r.right + 56;
+  d.el.classList.toggle('tear', d.out);
+  d.el.style.transform = d.out ? '' : `translateY(${e.clientY - d.y0 + list.scrollTop - d.top}px)`;
+  const tabs = [...list.querySelectorAll('.tab')].filter((t) => t !== d.el);
+  let i = 0; for (const t of tabs) { const b = t.getBoundingClientRect(); if (e.clientY > b.top + b.height / 2) i++; }
+  d.to = i;
+  let ln = $('.dropline', list); if (!ln) { ln = document.createElement('i'); ln.className = 'dropline'; list.appendChild(ln); }
+  ln.hidden = d.out;
+  const ref = tabs[i] || tabs[tabs.length - 1];
+  if (ref) ln.style.top = (tabs[i] ? ref.offsetTop - 2 : ref.offsetTop + ref.offsetHeight + 1) + 'px';
+  // Near the ends of a long list, it scrolls along.
+  if (!d.out) list.scrollTop += e.clientY < r.top + 24 ? -8 : e.clientY > r.bottom - 24 ? 8 : 0;
+}
+function dragEnd(e) {
+  const d = drag; drag = null; document.body.classList.remove('dragging');
+  if (!d || !d.on) return;
+  dragged = true; setTimeout(() => { dragged = false; }, 0);
+  if (d.out) send('tear', [d.id, e.screenX, e.screenY]); else send('move', [d.id, d.to]);
+  delete last.bar; if (S) window.draw(S);
+}
+if (!POP) {
+  addEventListener('mousedown', (e) => {
+    const tab = e.button === 0 && e.target.closest('.tl .tab');
+    if (!tab || e.target.closest('.x')) return;
+    const list = $('.tl');
+    drag = { id: +tab.dataset.mid, el: tab, x0: e.clientX, y0: e.clientY, top: list.scrollTop, on: false, out: false, to: 0 };
+  });
+  addEventListener('mousemove', (e) => {
+    if (!drag) return;
+    if (!(e.buttons & 1)) return dragEnd(e);
+    if (!drag.on) {
+      if (Math.hypot(e.clientX - drag.x0, e.clientY - drag.y0) < 6) return;
+      drag.on = true; drag.el.classList.add('drag'); document.body.classList.add('dragging');
+    }
+    dragTo(e);
+  });
+  addEventListener('mouseup', dragEnd);
+  // Alt and the wheel switch tabs. On Linux the window already does this everywhere.
+  if (WIN) addEventListener('wheel', (e) => { if (e.altKey && e.deltaY) { e.preventDefault(); send('wheel', e.deltaY > 0 ? 1 : -1); } }, { passive: false });
+  // A drag is not a click on the tab it started on.
+  addEventListener('click', (e) => { if (dragged) { e.preventDefault(); e.stopImmediatePropagation(); } }, true);
+  addEventListener('dragstart', (e) => { if (e.target.closest && e.target.closest('.tl')) e.preventDefault(); });
 }
 send('ready');

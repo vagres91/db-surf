@@ -3,7 +3,7 @@
 
 use serde_json::{Value, json};
 use std::path::PathBuf;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 const HISTORY_MAX: usize = 5000;
 const DOWNLOADS_MAX: usize = 100;
@@ -18,6 +18,11 @@ pub struct Store {
     pub off: Vec<String>, // sites where the shield is off
     pub count: Value,     // {day, n}
     last_t: u64,
+    /// Visits not written yet: history is written at most every few seconds, not per page.
+    pub hist_dirty: bool,
+    pub hist_saved: Instant,
+    /// The newest entry read from the file, so that visits from another window are kept.
+    seen_t: u64,
 }
 
 pub fn now_ms() -> u64 {
@@ -34,7 +39,7 @@ fn defaults() -> Value {
     json!({
         "theme": "dark", "webdark": true, "waves": true, "count": true, "start": "new", "block": true,
         "level": "standard", "cookies": true, "clear": false, "engine": "DuckDuckGo", "wide": false,
-        "frame": "surf", "fill": true, "https": true, "cleanurl": true
+        "frame": "surf", "fill": true, "https": true, "cleanurl": true, "sleep": true
     })
 }
 
@@ -69,8 +74,12 @@ impl Store {
             off: list("sites-off.json").iter().filter_map(|v| v.as_str().map(String::from)).collect(),
             count: read("blocked.json"),
             last_t: 0,
+            hist_dirty: false,
+            hist_saved: Instant::now(),
+            seen_t: 0,
             dir,
         };
+        s.seen_t = s.hist.iter().filter_map(|h| h["t"].as_u64()).max().unwrap_or(0);
         if private {
             s.marks.clear();
             s.hist.clear();
@@ -130,10 +139,23 @@ impl Store {
             self.hist.insert(0, json!({"url": url, "title": title, "t": t}));
             self.hist.truncate(HISTORY_MAX);
         }
-        self.save_hist();
+        self.hist_dirty = true;
     }
 
-    pub fn save_hist(&self) {
+    pub fn save_hist(&mut self) {
+        (self.hist_dirty, self.hist_saved) = (false, Instant::now());
+        if self.private {
+            return;
+        }
+        // Another Surf window may have written visits of its own since this one last looked.
+        let disk = std::fs::read(self.dir.join("history.json")).ok().and_then(|b| serde_json::from_slice::<Vec<Value>>(&b).ok()).unwrap_or_default();
+        let theirs: Vec<Value> = disk.into_iter().filter(|h| h["t"].as_u64().is_some_and(|t| t > self.seen_t) && !self.hist.iter().any(|m| m["t"] == h["t"] && m["url"] == h["url"])).collect();
+        if !theirs.is_empty() {
+            self.hist.extend(theirs);
+            self.hist.sort_by_key(|h| std::cmp::Reverse(h["t"].as_u64().unwrap_or(0)));
+            self.hist.truncate(HISTORY_MAX);
+        }
+        self.seen_t = self.seen_t.max(self.hist.iter().filter_map(|h| h["t"].as_u64()).max().unwrap_or(0));
         self.save("history.json", &json!(self.hist));
     }
 

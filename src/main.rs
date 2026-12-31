@@ -30,6 +30,12 @@ use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy};
 use tao::window::{Fullscreen, ResizeDirection, Window, WindowBuilder};
 
 const TITLE_H: f64 = 30.0;
+/// Background tabs that keep their page in memory; the rest sleep until they are opened again.
+const AWAKE: usize = 3;
+/// A background tab left alone this long goes to sleep too.
+const SLEEP_AFTER: Duration = Duration::from_secs(10 * 60);
+/// The bar is drawn at most this often, however busy the pages are.
+const FRAME: Duration = Duration::from_millis(30);
 
 pub enum Ev {
     Ui(String),
@@ -109,11 +115,13 @@ struct Tab {
     error: Option<String>,
     reader: Option<Value>,
     zoom: f64,
+    /// When this tab was last the one on screen.
+    used: Instant,
 }
 
 impl Tab {
     fn new(page: &str) -> Self {
-        Tab { id: plat::next_id(), page: Some(page.into()), from: None, view: None, url: String::new(), title: String::new(), loading: false, icon: None, pinned: false, muted: false, audio: false, crashed: None, back: false, fwd: false, blocked: vec![], error: None, reader: None, zoom: 1.0 }
+        Tab { id: plat::next_id(), page: Some(page.into()), from: None, view: None, url: String::new(), title: String::new(), loading: false, icon: None, pinned: false, muted: false, audio: false, crashed: None, back: false, fwd: false, blocked: vec![], error: None, reader: None, zoom: 1.0, used: Instant::now() }
     }
     fn name(&self) -> String {
         match self.page.as_deref() {
@@ -126,6 +134,10 @@ impl Tab {
     fn site_visible(&self) -> bool {
         self.page.is_none() && self.error.is_none() && self.reader.is_none()
     }
+    /// A site tab whose page was let go to save memory; it loads again when opened.
+    fn asleep(&self) -> bool {
+        self.page.is_none() && self.view.is_none() && self.error.is_none() && !self.url.is_empty()
+    }
 }
 
 struct App {
@@ -136,6 +148,9 @@ struct App {
     proxy: Proxy,
     store: Store,
     private: bool,
+    /// A window of its own, made by dragging a tab out: it leaves the session and the
+    /// hand-over of addresses to the main window.
+    extra: bool,
     tabs: Vec<Tab>,
     cur: u64,
     closed: Vec<String>,
@@ -200,7 +215,7 @@ impl App {
         let t = self.tab();
         let page = |p: &str| t.page.as_deref() == Some(p);
         json!({
-            "tabs": self.tabs.iter().map(|t| json!({"id": t.id, "page": t.page, "url": t.url, "title": t.name(), "loading": t.loading, "icon": t.icon, "pinned": t.pinned, "muted": t.muted, "audio": t.audio})).collect::<Vec<_>>(),
+            "tabs": self.tabs.iter().map(|t| json!({"id": t.id, "page": t.page, "url": t.url, "title": t.name(), "loading": t.loading, "icon": t.icon, "pinned": t.pinned, "muted": t.muted, "audio": t.audio, "asleep": t.asleep()})).collect::<Vec<_>>(),
             "tab": {
                 "id": t.id, "page": t.page, "url": t.url, "title": t.name(), "loading": t.loading && t.page.is_none(),
                 "back": self.can_back(), "fwd": self.can_fwd(), "blocked": t.blocked, "error": t.error, "reader": t.reader, "pinned": t.pinned, "muted": t.muted, "audio": t.audio,
@@ -259,8 +274,47 @@ impl App {
     }
 
     fn refresh(&mut self) {
+        self.wake();
+        self.nap();
         self.layout();
         self.dirty = true;
+    }
+
+    // ---- sleeping tabs ----
+
+    /// The tab on screen always has its page.
+    fn wake(&mut self) {
+        let t = self.tab_mut();
+        t.used = Instant::now();
+        if t.asleep() {
+            let (id, url) = (t.id, t.url.clone());
+            self.load(id, &url);
+        }
+    }
+
+    /// Lets go of the pages of background tabs nobody is looking at: each one is a whole web
+    /// process, and they are what makes a computer slow down with many tabs open.
+    fn nap(&mut self) {
+        if !self.store.on("sleep") {
+            return;
+        }
+        let cur = self.cur;
+        let mut awake: Vec<usize> = (0..self.tabs.len())
+            .filter(|&i| {
+                let t = &self.tabs[i];
+                t.id != cur && t.page.is_none() && t.view.is_some() && !t.audio
+            })
+            .collect();
+        awake.sort_by_key(|&i| std::cmp::Reverse(self.tabs[i].used));
+        let tired: Vec<usize> = awake.iter().enumerate().filter(|(n, i)| *n >= AWAKE || self.tabs[**i].used.elapsed() > SLEEP_AFTER).map(|(_, i)| *i).collect();
+        for i in tired {
+            let t = &mut self.tabs[i];
+            if let Some(v) = t.view.take() {
+                self.host.drop_view(v);
+            }
+            (t.loading, t.back, t.fwd) = (false, false, false);
+            self.dirty = true;
+        }
     }
 
     // ---- floating panel ----
@@ -351,6 +405,48 @@ impl App {
         self.save_session();
         if !background {
             self.focus();
+        }
+    }
+
+    /// A tab that comes back from the last session: it loads only once it is opened.
+    fn restore(&mut self, url: &str, title: &str, pinned: bool) {
+        let mut t = Tab::new("new");
+        (t.page, t.url, t.title, t.pinned) = (None, url.into(), title.into(), pinned);
+        t.used = Instant::now() - SLEEP_AFTER;
+        self.cur = t.id;
+        self.tabs.push(t);
+    }
+
+    /// Moves a tab to another place in the list. Pinned tabs stay together at the top.
+    fn move_tab(&mut self, id: u64, to: usize) {
+        let Some(i) = self.tabs.iter().position(|t| t.id == id) else { return };
+        let t = self.tabs.remove(i);
+        let pins = self.tabs.iter().take_while(|t| t.pinned).count();
+        let at = if t.pinned { to.min(pins) } else { to.clamp(pins, self.tabs.len()) };
+        self.tabs.insert(at, t);
+        self.save_session();
+        self.refresh();
+    }
+
+    /// Opens a tab in a window of its own, where it was dropped, and takes it from this one.
+    fn tear(&mut self, id: u64, at: Option<(i64, i64)>) {
+        let Some(t) = self.tabs.iter().find(|t| t.id == id) else { return };
+        if self.tabs.len() < 2 || t.page.is_some() || t.url.is_empty() {
+            return;
+        }
+        let url = t.url.clone();
+        let Ok(exe) = std::env::current_exe() else { return };
+        let mut c = std::process::Command::new(exe);
+        c.arg(if self.private { "--private" } else { "--window" });
+        if let Some((x, y)) = at {
+            c.arg(format!("--at={x},{y}"));
+        }
+        if c.arg(&url).spawn().is_ok() {
+            self.close(id);
+            // It lives on in the other window, so it isn't a closed tab here.
+            if self.closed.last() == Some(&url) {
+                self.closed.pop();
+            }
         }
     }
 
@@ -458,10 +554,14 @@ impl App {
     }
 
     fn save_session(&self) {
+        if self.extra {
+            return;
+        }
+        let titles: Vec<String> = self.tabs.iter().filter(|t| t.page.is_none()).map(|t| t.title.clone()).collect();
         let urls: Vec<&str> = self.tabs.iter().filter(|t| t.page.is_none()).map(|t| t.url.as_str()).collect();
         let at = self.tabs.iter().filter(|t| t.page.is_none()).position(|t| t.id == self.cur);
         let pinned: Vec<&str> = self.tabs.iter().filter(|t| t.page.is_none() && t.pinned).map(|t| t.url.as_str()).collect();
-        self.store.save("session.json", &json!({"urls": urls, "at": at, "pinned": pinned}));
+        self.store.save("session.json", &json!({"urls": urls, "titles": titles, "at": at, "pinned": pinned}));
     }
 
     fn back(&mut self) {
@@ -719,6 +819,12 @@ impl App {
                 self.ui.eval(&format!("section({})", json!(text)));
             }
             "pick" => self.pick(num),
+            "wheel" => self.step(if v.as_i64() == Some(-1) { -1 } else { 1 }),
+            "move" => self.move_tab(v[0].as_u64().unwrap_or(0), v[1].as_u64().unwrap_or(0) as usize),
+            "tear" => {
+                let at = v[1].as_f64().zip(v[2].as_f64()).map(|(x, y)| (x as i64, y as i64));
+                self.tear(v[0].as_u64().unwrap_or(0), at);
+            }
             "close" => self.close(num),
             "back" => self.back(),
             "fwd" => self.fwd(),
@@ -996,6 +1102,8 @@ impl App {
                     if safe && id == self.cur && self.store.on("fill") && self.vault.as_ref().is_ok_and(|v| !v.logins_for(&url).is_empty()) {
                         self.fill_login(None);
                     }
+                    // The title is known now, for a tab that comes back asleep next time.
+                    self.save_session();
                 }
                 self.dirty = true;
             }
@@ -1184,18 +1292,24 @@ fn own_html(pop: bool) -> String {
 }
 
 fn main() {
-    let mut private = false;
+    let (mut private, mut extra, mut at) = (false, false, None);
     let mut urls = vec![];
     for a in std::env::args().skip(1) {
         match a.as_str() {
             "--private" => private = true,
+            "--window" => extra = true,
+            _ if a.starts_with("--at=") => {
+                at = a[5..].split_once(',').and_then(|(x, y)| Some((x.parse::<i32>().ok()?, y.parse::<i32>().ok()?)));
+            }
             "--version" => return println!("Surf {}", env!("CARGO_PKG_VERSION")),
             "--help" => return println!("Usage: db-surf [--private] [address ...]"),
             _ if a.starts_with('-') => {}
             _ => urls.push(a),
         }
     }
-    if !private && instance::hand_over(&store::data_dir(), &urls) {
+    // The main window takes in what later starts hand over; extra windows stay out of that.
+    let main_window = !private && !extra;
+    if main_window && instance::hand_over(&store::data_dir(), &urls) {
         return;
     }
     let store = Store::open(private);
@@ -1205,7 +1319,7 @@ fn main() {
     }
     plat::before();
     let web_dir = store.dir.join("web");
-    if !private && (store.on("clear") || store.dir.join("wipe").exists()) {
+    if main_window && (store.on("clear") || store.dir.join("wipe").exists()) {
         let _ = std::fs::remove_dir_all(&web_dir);
         let _ = std::fs::remove_file(store.dir.join("wipe"));
     }
@@ -1215,7 +1329,11 @@ fn main() {
     let window = plat::window(WindowBuilder::new().with_title("Surf").with_decorations(!own_frame).with_visible(false).with_inner_size(LogicalSize::new(1280.0, 820.0)).with_min_inner_size(LogicalSize::new(520.0, 420.0)).with_window_icon(plat::icon()))
         .build(&event_loop)
         .expect("Surf could not open a window");
-    if !private {
+    if let Some((x, y)) = at {
+        // Centred on the spot where the tab was dropped (desktops that allow it).
+        window.set_outer_position(tao::dpi::PhysicalPosition::new(x - 300, y - 40));
+    }
+    if main_window {
         instance::listen(&store.dir, proxy.clone());
     }
 
@@ -1238,7 +1356,7 @@ fn main() {
         appmenu::start(window.gtk_window(), proxy.clone());
     }
     let mut app = App {
-        window, host, ui, pop, proxy, private, tabs: vec![], cur: 0, closed: vec![], popped: None, pop_h: 60.0, pad: plat::pad(), pop_gone: None, dl_dot: false, video: false,
+        window, host, ui, pop, proxy, private, extra, tabs: vec![], cur: 0, closed: vec![], popped: None, pop_h: 60.0, pad: plat::pad(), pop_gone: None, dl_dot: false, video: false,
         lists: "Reading the lists…".into(), shared, vault: vault::Vault::open(&store.dir, private), offer: None, note: String::new(), sources: Value::Null, dirty: true, soon: false, unsaved_count: false, quit: false, store,
     };
     app.sync_rules();
@@ -1248,23 +1366,28 @@ fn main() {
 
     let last = app.store.session();
     let pinned: Vec<&str> = last["pinned"].as_array().into_iter().flatten().filter_map(|u| u.as_str()).collect();
-    let all = !private && app.store.set["start"] == "last";
-    if !private {
-        // Pinned tabs always come back; the rest only when Surf is set to reopen them.
+    let all = main_window && app.store.set["start"] == "last";
+    if main_window {
+        // Pinned tabs always come back; the rest only when Surf is set to reopen them. They
+        // come back asleep, so only the tab on screen loads at the start.
         let mut rest = pinned.clone();
-        for u in last["urls"].as_array().into_iter().flatten().filter_map(|u| u.as_str()) {
+        let titles = last["titles"].as_array().cloned().unwrap_or_default();
+        for (n, u) in last["urls"].as_array().into_iter().flatten().enumerate() {
+            let Some(u) = u.as_str() else { continue };
             let pin = rest.iter().position(|p| *p == u).map(|i| rest.remove(i)).is_some();
             if pin || all {
-                app.open(u, false);
-                app.tab_mut().pinned = pin;
+                app.restore(u, titles.get(n).and_then(|t| t.as_str()).unwrap_or(""), pin);
             }
         }
-        app.save_session();
-    }
-    if all {
-        if let Some(id) = last["at"].as_u64().and_then(|i| app.tabs.get(i as usize)).map(|t| t.id) {
-            app.pick(id);
+        if all {
+            if let Some(id) = last["at"].as_u64().and_then(|i| app.tabs.get(i as usize)).map(|t| t.id) {
+                app.cur = id;
+            }
         }
+        if !app.tabs.is_empty() {
+            app.refresh();
+        }
+        app.save_session();
     }
     for u in &urls {
         let u = store::resolve(u, app.store.set["engine"].as_str().unwrap_or(""));
@@ -1276,6 +1399,7 @@ fn main() {
 
     let mut saved = Instant::now();
     let mut drawn = Instant::now();
+    let mut napped = Instant::now();
     event_loop.run(move |event, _, flow| {
         *flow = ControlFlow::Wait;
         match event {
@@ -1291,10 +1415,20 @@ fn main() {
                 *flow = ControlFlow::WaitUntil(drawn + Duration::from_millis(250));
             }
         }
-        if app.dirty {
+        // Loading pages send a stream of small changes; they are drawn together.
+        if app.dirty && drawn.elapsed() < FRAME && !app.quit {
+            *flow = ControlFlow::WaitUntil(drawn + FRAME);
+        } else if app.dirty {
             (app.dirty, app.soon) = (false, false);
             drawn = Instant::now();
             app.draw();
+        }
+        if napped.elapsed() > Duration::from_secs(60) {
+            napped = Instant::now();
+            app.nap();
+        }
+        if app.store.hist_dirty && (app.quit || app.store.hist_saved.elapsed() > Duration::from_secs(5)) {
+            app.store.save_hist();
         }
         if app.unsaved_count && (app.quit || saved.elapsed() > Duration::from_secs(10)) {
             app.unsaved_count = false;
@@ -1303,7 +1437,10 @@ fn main() {
         }
         if app.quit {
             app.save_session();
-            if !app.private {
+            if app.store.hist_dirty {
+                app.store.save_hist();
+            }
+            if main_window {
                 instance::forget(&app.store.dir);
                 if app.store.on("clear") {
                     app.store.hist.clear();
@@ -1317,6 +1454,15 @@ fn main() {
             *flow = ControlFlow::Exit;
             return;
         }
+        // Wake up for the sleeping tabs' check, and to write history that is waiting.
+        let mut next = napped + Duration::from_secs(61);
+        if app.store.hist_dirty {
+            next = next.min(app.store.hist_saved + Duration::from_secs(5));
+        }
+        *flow = match *flow {
+            ControlFlow::WaitUntil(t) if t < next => ControlFlow::WaitUntil(t),
+            _ => ControlFlow::WaitUntil(next),
+        };
         if let Some(again) = plat::tick(&app.window, &app.proxy, app.full()) {
             let at = Instant::now() + again;
             *flow = match *flow {

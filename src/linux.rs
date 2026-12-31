@@ -263,7 +263,31 @@ impl Shared {
                 _ => return None,
             })
         };
-        w.add_events(gdk::EventMask::POINTER_MOTION_MASK | gdk::EventMask::BUTTON_PRESS_MASK);
+        w.add_events(gdk::EventMask::POINTER_MOTION_MASK | gdk::EventMask::BUTTON_PRESS_MASK | gdk::EventMask::SCROLL_MASK | gdk::EventMask::SMOOTH_SCROLL_MASK);
+        // Alt and the mouse wheel go through the tabs: down to the next one, up to the one before.
+        let (s, acc) = (Rc::downgrade(self), Cell::new(0.0));
+        w.connect_scroll_event(move |_, e| {
+            let Some(s) = s.upgrade() else { return glib::Propagation::Proceed };
+            if !e.state().contains(gdk::ModifierType::MOD1_MASK) {
+                acc.set(0.0);
+                return glib::Propagation::Proceed;
+            }
+            let dy = match e.direction() {
+                gdk::ScrollDirection::Down => 1.0,
+                gdk::ScrollDirection::Up => -1.0,
+                gdk::ScrollDirection::Smooth => e.delta().1,
+                _ => 0.0,
+            };
+            // A touchpad sends many small steps; one tab per notch's worth.
+            let a = acc.get() + dy;
+            if a.abs() >= 1.0 {
+                acc.set(0.0);
+                s.send(Ev::Key(if a > 0.0 { "next" } else { "prev" }));
+            } else {
+                acc.set(a);
+            }
+            glib::Propagation::Stop
+        });
         let (s, was, hot) = (Rc::downgrade(self), Cell::new(false), Cell::new(false));
         w.connect_motion_notify_event(move |w, e| {
             let Some(s) = s.upgrade() else { return glib::Propagation::Proceed };
