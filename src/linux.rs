@@ -130,7 +130,27 @@ pub struct Host {
     pub rules: Rc<RefCell<Rules>>,
 }
 
-pub fn before() {
+/// GStreamer's decoders that run on the graphics card: VA-API, the older vaapi plugin, Vulkan and NVIDIA.
+const GPU_DECODERS: &[&str] = &[
+    "vah264dec", "vah265dec", "vavp8dec", "vavp9dec", "vaav1dec", "vampeg2dec", "vah264lpdec", "vah265lpdec",
+    "vaapidecodebin", "vaapih264dec", "vaapih265dec", "vaapivp8dec", "vaapivp9dec", "vaapiav1dec", "vaapimpeg2dec",
+    "vulkanh264dec", "vulkanh265dec", "vulkanav1dec", "vulkanvp9dec",
+    "nvh264dec", "nvh265dec", "nvvp8dec", "nvvp9dec", "nvav1dec", "nvmpeg2videodec",
+];
+
+pub fn before(hw_video: bool) {
+    // Videos are decoded by the processor unless the person turns the graphics card on in settings.
+    // On many computers (older Intel graphics among them) these decoders hand out frames in
+    // the wrong order: the first video plays, and after a few tabs new ones stop on a spinning loader.
+    if !hw_video {
+        let mut ranks: Vec<String> = GPU_DECODERS.iter().map(|d| format!("{d}:NONE")).collect();
+        // The person's own choices come last, so they still win.
+        if let Some(own) = std::env::var_os("GST_PLUGIN_FEATURE_RANK") {
+            ranks.push(own.to_string_lossy().into_owned());
+        }
+        // SAFETY: called at the very start of main, before Surf starts any thread.
+        unsafe { std::env::set_var("GST_PLUGIN_FEATURE_RANK", ranks.join(",")) };
+    }
     // WebKitGTK leaves out the video player's own HLS and DASH support unless asked. Sites that
     // take Surf for Safari hand the <video> an .m3u8 address straight away, and without it the
     // player spins forever. GStreamer plays those streams when this is on. Set before any view exists.

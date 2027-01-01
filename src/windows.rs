@@ -96,7 +96,8 @@ impl View {
     }
 }
 
-pub fn before() {}
+/// WebView2 decides for itself how videos are decoded.
+pub fn before(_hw_video: bool) {}
 
 pub fn window(b: WindowBuilder) -> WindowBuilder {
     use tao::platform::windows::WindowBuilderExtWindows;

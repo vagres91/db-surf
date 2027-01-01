@@ -1317,7 +1317,7 @@ fn main() {
     if own_frame {
         plat::without_nocsd();
     }
-    plat::before();
+    plat::before(store.on("hwvideo"));
     let web_dir = store.dir.join("web");
     if main_window && (store.on("clear") || store.dir.join("wipe").exists()) {
         let _ = std::fs::remove_dir_all(&web_dir);

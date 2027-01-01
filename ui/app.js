@@ -82,6 +82,7 @@ const CATS = {
   import: ['Import', () => `<p style="color:var(--haze);margin-bottom:8px">Brings bookmarks, history and passwords from another browser on this computer. Nothing is removed there.</p>` + note()
     + (S.sources === null ? '<p class="muted">Looking for browsers…</p>' : (S.sources || []).map((b) => `<div class="opt"><div><div class="n">${esc(b.name)}</div><div class="s">${b.firefox ? 'Bookmarks and history. For passwords, export them in Firefox as a CSV file.' : 'Bookmarks, history and passwords'}</div></div><button class="btn" ${act('import', b.id)}>Import</button></div>`).join('') || '<p class="muted">Surf found no other browser on this computer.</p>')
     + `<div class="opt"><div><div class="n">Passwords from a CSV file</div><div class="s">Every browser can export one.</div></div><button class="btn" ${act('csv')}>Choose file</button></div>`],
+  video: ['Video', () => WIN ? '<p class="muted">Windows decides how videos are decoded.</p>' : sw('hwvideo', 'Decode videos on the graphics card', 'Uses less power on some computers, but on many others videos stop loading after a few tabs. Off, the processor decodes them. Takes effect the next time Surf starts.')],
   search: ['Search engine', () => seg('engine', 'Search with', 'Used by the address bar and the new tab page.', ENGINES.map((e) => [e, e]))],
   about: ['About', () => `<div class="opt"><div><div class="n">Surf ${esc(S.ver)}</div><div class="s">A small private browser. Open source under the Mozilla Public License 2.0.</div></div></div>`]
 };

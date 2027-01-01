@@ -1,5 +1,12 @@
 # Changes
 
+## v0.6.2
+
+Videos keep playing, however many tabs you open.
+
+- On Linux, videos are now decoded by the processor. The graphics card's decoders (VA-API, Vulkan, NVIDIA) made videos stop on a spinning loader after a few tabs on many computers, older Intel graphics among them: the first video played, new ones did not until Surf was restarted.
+- Settings, Video: "Decode videos on the graphics card" turns them back on, for computers where they work well. It takes effect the next time Surf starts.
+
 ## v0.6.1
 
 Videos play again: a fix focused on the player.
