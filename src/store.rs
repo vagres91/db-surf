@@ -39,7 +39,7 @@ fn defaults() -> Value {
     json!({
         "theme": "dark", "webdark": true, "waves": true, "count": true, "start": "new", "block": true,
         "level": "standard", "cookies": true, "clear": false, "engine": "DuckDuckGo", "wide": false,
-        "frame": "surf", "fill": true, "https": true, "cleanurl": true, "sleep": true
+        "frame": "surf", "fill": true, "https": true, "cleanurl": true, "sleep": true, "hwvideo": false
     })
 }
 
