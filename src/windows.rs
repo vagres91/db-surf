@@ -29,7 +29,7 @@ pub struct View {
 }
 
 impl View {
-    /// Tells the page to prefer dark or light; Surf's dark script follows that.
+    /// Tells the page to prefer dark or light; sites with a dark look of their own follow it.
     pub fn dark(&self, on: bool) {
         let _ = self.web.set_theme(if on { wry::Theme::Dark } else { wry::Theme::Light });
     }
@@ -330,7 +330,6 @@ impl Shared {
             .with_url(url)
             .with_incognito(self.private)
             .with_theme(if store::dark() { wry::Theme::Dark } else { wry::Theme::Light })
-            .with_initialization_script(store::DARK_JS)
             .with_focused(false)
             .with_browser_accelerator_keys(true)
             .with_devtools(true)

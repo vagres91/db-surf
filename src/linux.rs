@@ -413,7 +413,6 @@ impl Shared {
         if let Some(m) = w.user_content_manager() {
             m.register_script_message_handler_in_world("surf", "surf");
             m.add_script(&UserScript::for_world(WATCH, UserContentInjectedFrames::AllFrames, UserScriptInjectionTime::Start, "surf", &[], &[]));
-            m.add_script(&UserScript::for_world(store::DARK_JS, UserContentInjectedFrames::TopFrame, UserScriptInjectionTime::Start, "surf", &[], &[]));
             let (s, v) = (self.clone(), w.downgrade());
             m.connect_script_message_received(Some("surf"), move |_, r| {
                 let (Some(text), Some(v)) = (r.js_value().map(|v| v.to_string()), v.upgrade()) else { return };
