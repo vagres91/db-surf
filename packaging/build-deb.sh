@@ -17,8 +17,8 @@ Architecture: amd64
 Maintainer: vagres91 <noreply@github.com>
 Section: web
 Priority: optional
-Depends: libwebkit2gtk-4.1-0 (>= 2.40), libgtk-3-0t64 | libgtk-3-0, libc6 (>= 2.39), bubblewrap, xdg-dbus-proxy
-Recommends: gstreamer1.0-plugins-good, gstreamer1.0-libav, xdg-utils
+Depends: libwebkit2gtk-4.1-0 (>= 2.40), libgtk-3-0t64 | libgtk-3-0, libc6 (>= 2.39), bubblewrap, xdg-dbus-proxy, gstreamer1.0-plugins-good, gstreamer1.0-plugins-bad, gstreamer1.0-libav
+Recommends: gstreamer1.0-gl, xdg-utils
 Provides: www-browser
 Installed-Size: $(du -sk "$d/usr" | cut -f1)
 Homepage: https://github.com/vagres91/db-surf

@@ -57,5 +57,9 @@ jobs:
         run: |
           v=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
           if gh release view "v$v" >/dev/null 2>&1; then echo "v$v is already out"; exit 0; fi
-          gh release create "v$v" dist/* --target "$GITHUB_SHA" --title "Surf v$v" --notes "- **Linux** (Ubuntu, Debian, DotOS): \`db-surf_${v}_amd64.deb\`, install with \`sudo apt install ./db-surf_${v}_amd64.deb\` or from the DotBase Store.
+          # What's new: this version's part of CHANGELOG.md, if it has one.
+          news=$(awk -v h="## v$v" '$0==h{on=1;next} /^## /{on=0} on' CHANGELOG.md 2>/dev/null | sed '/./,$!d')
+          gh release create "v$v" dist/* --target "$GITHUB_SHA" --title "Surf v$v" --notes "${news:+$news
+
+          }- **Linux** (Ubuntu, Debian, DotOS): \`db-surf_${v}_amd64.deb\`, install with \`sudo apt install ./db-surf_${v}_amd64.deb\` or from the DotBase Store.
           - **Windows 10/11**: \`Surf_${v}_x64.exe\`, just run it."
