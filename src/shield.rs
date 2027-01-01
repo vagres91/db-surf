@@ -97,7 +97,12 @@ pub fn start(dir: PathBuf, level: String, force: bool, shared: Shared, tell: imp
     });
 }
 
+/// The video and sound a page plays itself are never blocked: a player that loses its stream
+/// just spins. The ad scripts and trackers around it still are.
 pub fn blocks(shared: &Shared, url: &str, source: &str, kind: &str) -> bool {
+    if kind == "media" {
+        return false;
+    }
     let Ok(guard) = shared.read() else { return false };
     let Some(engine) = guard.as_ref() else { return false };
     Request::new(url, source, kind, "get").is_ok_and(|r| engine.check_network_request(&r).should_block())
@@ -124,7 +129,10 @@ pub fn webkit_json(text: &str, max: usize) -> Option<String> {
         let end = rules.len() - keep;
         rules.drain(end.saturating_sub(cut)..end);
     }
-    serde_json::to_string(&rules).ok()
+    let mut json = serde_json::to_value(&rules).ok()?;
+    // Last, so it wins over every rule before it: nothing a video or audio element loads is blocked.
+    json.as_array_mut()?.push(serde_json::json!({"trigger": {"url-filter": ".*", "resource-type": ["media"]}, "action": {"type": "ignore-previous-rules"}}));
+    serde_json::to_string(&json).ok()
 }
 
 #[cfg(test)]
@@ -137,6 +145,8 @@ mod tests {
         assert!(blocks(&s, "https://www.google-analytics.com/analytics.js", "https://example.com/", "script"));
         assert!(!blocks(&s, "https://example.com/app.js", "https://example.com/", "script"));
         assert!(!blocks(&s, "https://doubleclick.net/", "https://doubleclick.net/", "document"));
+        // A player's stream is never blocked, even from a listed host.
+        assert!(!blocks(&s, "https://doubleclick.net/video.mp4", "https://example.com/", "media"));
     }
 
     #[cfg(target_os = "linux")]
@@ -144,5 +154,9 @@ mod tests {
     fn webkit_rules() {
         let j = webkit_json(BUILT_IN, 1000).unwrap();
         assert!(j.contains("doubleclick") && j.contains("\"block\""));
+        let v: serde_json::Value = serde_json::from_str(&j).unwrap();
+        let last = v.as_array().unwrap().last().unwrap();
+        assert_eq!(last["action"]["type"], "ignore-previous-rules");
+        assert_eq!(last["trigger"]["resource-type"][0], "media");
     }
 }

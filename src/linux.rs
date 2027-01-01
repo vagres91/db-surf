@@ -131,6 +131,15 @@ pub struct Host {
 }
 
 pub fn before() {
+    // WebKitGTK leaves out the video player's own HLS and DASH support unless asked. Sites that
+    // take Surf for Safari hand the <video> an .m3u8 address straight away, and without it the
+    // player spins forever. GStreamer plays those streams when this is on. Set before any view exists.
+    for k in ["WEBKIT_GST_ENABLE_HLS_SUPPORT", "WEBKIT_GST_ENABLE_DASH_SUPPORT"] {
+        if std::env::var_os(k).is_none() {
+            // SAFETY: called at the very start of main, before Surf starts any thread.
+            unsafe { std::env::set_var(k, "1") };
+        }
+    }
     // KDE and GNOME match a window to db-surf.desktop, and so to its icon, by this name.
     glib::set_prgname(Some("db-surf"));
     glib::set_application_name("Surf");
@@ -345,6 +354,10 @@ impl Shared {
             s.set_enable_media_stream(true);
             s.set_enable_webrtc(true);
             s.set_enable_encrypted_media(true);
+            s.set_enable_mediasource(true);
+            s.set_enable_media_capabilities(true);
+            s.set_enable_media(true);
+            s.set_enable_webgl(true);
             s.set_enable_back_forward_navigation_gestures(true);
             s.set_enable_smooth_scrolling(true);
             s.set_enable_page_cache(true);
