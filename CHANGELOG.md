@@ -1,5 +1,11 @@
 # Changes
 
+## v0.6.3
+
+Websites look as their makers drew them.
+
+- Surf no longer turns light websites dark by repainting them. That forced dark look broke pages: parts stayed black or never drew, and it made pages slower. Sites that have a dark look of their own still use it with Surf's dark theme.
+
 ## v0.6.2
 
 Videos keep playing, however many tabs you open.
